@@ -255,8 +255,6 @@ function getPythonPath() {
       path.join(__dirname, '..', '.venv', 'Scripts', 'python.exe'),
       // 旧版项目级 venv (pythonvenv)
       path.join(__dirname, '..', 'pythonvenv', 'Scripts', 'python.exe'),
-      // 全局 managed venv（workbuddy 管理的 Python 环境）
-      path.join(process.env.USERPROFILE || '', '.workbuddy', 'binaries', 'python', 'envs', 'linyuanclaw-v1.0.0', 'Scripts', 'python.exe'),
     ];
     for (const p of candidates) {
       if (fs.existsSync(p)) return p;

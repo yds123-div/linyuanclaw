@@ -1,0 +1,9 @@
+# 构建期依赖（只在编译打包时需要，运行时不需要）
+# 安装： python -m pip install -r python/requirements-build.txt
+#
+# 另外还需要（pip 装不了，必须手工装）：
+#   Visual Studio Build Tools 2019/2022，勾选「使用 C++ 的桌面开发」
+#   —— Cython 把 .py 编译成 .pyd 时需要 MSVC 编译器
+
+cython>=3.0.0
+pyinstaller>=6.0.0

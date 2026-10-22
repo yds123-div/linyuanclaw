@@ -20,14 +20,8 @@ if exist "%ROOT_DIR%..\_tools\python313\python.exe" (
     set "PYTHON_EXE=%ROOT_DIR%..\_tools\python313\python.exe"
 )
 
-:: 2. 当前用户的 workbuddy 托管 Python
-if not defined PYTHON_EXE (
-    if exist "%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe" (
-        set "PYTHON_EXE=%USERPROFILE%\.workbuddy\binaries\python\versions\3.13.12\python.exe"
-    )
-)
 
-:: 3. 系统安装的 Python 3.13（py 启动器）
+:: 2. 系统安装的 Python 3.13（py 启动器）
 if not defined PYTHON_EXE (
     for /f "delims=" %%p in ('py -3.13 -c "import sys; print(sys.executable)" 2^>nul') do (
         set "PYTHON_EXE=%%p"
@@ -111,19 +105,9 @@ if exist "%ROOT_DIR%..\_tools\nodejs\node.exe" (
     set "NPM_CMD=%ROOT_DIR%..\_tools\nodejs\npm.cmd"
 )
 
-:: 2. workbuddy 托管 Node
-if not defined NODE_EXE (
-    for /f "delims=" %%n in ('dir /b /ad /o-n "%USERPROFILE%\.workbuddy\binaries\node\versions\2*" 2^>nul') do (
-        if exist "%USERPROFILE%\.workbuddy\binaries\node\versions\%%n\node.exe" (
-            set "NODE_EXE=%USERPROFILE%\.workbuddy\binaries\node\versions\%%n\node.exe"
-            set "NPM_CMD=%USERPROFILE%\.workbuddy\binaries\node\versions\%%n\npm.cmd"
-        )
-        if defined NODE_EXE goto :node_found
-    )
-)
 :node_found
 
-:: 3. 系统安装的 Node
+:: 2. 系统安装的 Node
 if not defined NODE_EXE (
     for /f "delims=" %%n in ('where node 2^>nul') do (
         set "NODE_EXE=%%n"

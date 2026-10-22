@@ -4,7 +4,7 @@ title Lin渊Claw Build
 
 echo ============================================================
 echo   Lin渊Claw v1.0.0 - Secure Build Script
-echo   PyArmor + PyInstaller + Anti-Debug
+echo   Cython + PyInstaller + Anti-Debug
 echo ============================================================
 echo.
 
@@ -15,8 +15,18 @@ env\Scripts\python.exe
 set PYTHON_DIR=%~dp0python
 set ELECTRON_DIR=%~dp0electron
 
-:::: ========== Step 1: PyArmor + PyInstaller 安全构建 ==========
-echo [1/3] PyArmor obfuscation + PyInstaller packing...
+if not exist "%PYTHON%" (
+    echo [ERROR] Python venv not found:
+    echo         %PYTHON%
+    echo.
+    echo Run start_dev.bat once to create the venv and install dependencies,
+    echo then run this script again.
+    pause
+    exit /b 1
+)
+
+:::: ========== Step 1: Cython + PyInstaller 后端构建 ==========
+echo [1/3] Cython compile + PyInstaller packing (backend)...
 cd /d "%PYTHON_DIR%"
 %PYTHON% build_secure.py
 if %errorlevel% neq 0 (
@@ -33,9 +43,21 @@ if not exist "dist\linyuanclaw_backend\main.exe" (
 
 echo [OK] Secure build done: dist\linyuanclaw_backend\main.exe
 
-:::: ========== Step 2: Electron + Wubi Lex ==========
 echo.
-echo [2/3] electron-builder + NSIS...
+:::: ========== Step 2: check-driver.exe ==========
+echo [2/3] Building check-driver.exe...
+cd /d "%PYTHON_DIR%\rpa"
+%PYTHON% -m PyInstaller check-driver.spec --noconfirm --clean >nul 2>&1
+if not exist "dist\check-driver.exe" (
+    echo [ERROR] check-driver.exe build failed!
+    pause
+    exit /b 1
+)
+echo [OK] check-driver.exe built
+echo.
+
+:::: ========== Step 3: Electron + NSIS ==========
+echo [3/3] electron-builder + NSIS...
 cd /d "%ELECTRON_DIR%"
 
 if not exist "node_modules" (

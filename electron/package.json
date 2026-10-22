@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Lin渊Claw 智能助手 - 液态玻璃版",
   "main": "main-loader.js",
-  "author": "WorkBuddy",
+  "author": "linyuan-ai1",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
@@ -108,7 +108,7 @@
     ],
     "publish": {
       "provider": "generic",
-      "url": "https://abc.tokengz.cn/updates/"
+      "url": "https://example.com/updates/"
     }
   }
 }
