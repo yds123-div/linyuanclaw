@@ -1,0 +1,114 @@
+{
+  "name": "linyuanclaw-ai-assistant",
+  "version": "1.0.0",
+  "description": "Lin渊Claw 智能助手 - 液态玻璃版",
+  "main": "main-loader.js",
+  "author": "WorkBuddy",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win",
+    "build:dir": "electron-builder --win --dir"
+  },
+  "dependencies": {
+    "bytenode": "^1.5.7",
+    "electron-updater": "^6.8.3"
+  },
+  "devDependencies": {
+    "asar": "^3.2.0",
+    "electron": "^38.0.0-beta.6",
+    "electron-builder": "^25.1.8",
+    "terser": "^5.47.1"
+  },
+  "build": {
+    "appId": "com.linyuanclaw.ai-assistant",
+    "productName": "Lin渊Claw 智能助手",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main-loader.js",
+      "main.js",
+      "preload.js",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lin渊Claw",
+      "include": "installer.nsh",
+      "perMachine": true,
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": false
+    },
+    "extraFiles": [
+      {
+        "from": "../python/rpa/install-interception.exe",
+        "to": "install-interception.exe"
+      },
+      {
+        "from": "../python/rpa/dist/check-driver.exe",
+        "to": "check-driver.exe"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../python/dist/linyuanclaw_backend",
+        "to": "python",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../python/dist/type_helper",
+        "to": "python/type_helper",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../config",
+        "to": "config",
+        "filter": [
+          "config.json",
+          "keyboard_layout.json",
+          "message_icon_template.png"
+        ]
+      },
+      {
+        "from": "../windinput",
+        "to": "windinput",
+        "filter": [
+          "**/*",
+          "!*.pre_inject_bak",
+          "!*.orig",
+          "!*_largest.png",
+          "!extracted_group_icon.bin",
+          "!inject_icons.py",
+          "!verify_icons.py"
+        ]
+      }
+    ],
+    "publish": {
+      "provider": "generic",
+      "url": "https://abc.tokengz.cn/updates/"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "records": [],
+  "current": {
+    "vision_total_tokens": 0,
+    "vision_input_tokens": 0,
+    "vision_output_tokens": 0,
+    "vision_call_count": 0,
+    "chat_total_tokens": 0,
+    "chat_input_tokens": 0,
+    "chat_output_tokens": 0,
+    "chat_call_count": 0,
+    "multimodal_total_tokens": 0,
+    "multimodal_input_tokens": 0,
+    "multimodal_output_tokens": 0,
+    "multimodal_call_count": 0
+  },
+  "updated_at": ""
+}

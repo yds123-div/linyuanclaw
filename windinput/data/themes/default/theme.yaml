@@ -1,0 +1,115 @@
+meta:
+  name: "默认主题"
+  version: "2.0"
+  author: "清风输入法"
+  order: 0
+
+style:
+  window_padding_x: 8
+  window_padding_y: 6
+  item_padding_left: 8
+  item_padding_right: 8
+  index_margin_right: 4
+  text_margin_right: 4
+  comment_margin_left: 8
+  comment_margin_right: 4
+
+light:
+  candidate_window:
+    background_color: "#FFFFFF"
+    border_color: "#C8C8C8"
+    text_color: "#1E1E1E"
+    index_color: "#FFFFFF"
+    index_bg_color: "#4285F4"
+    hover_bg_color: "#E6F0FF"
+    selected_bg_color: "#E6F0FF"
+    input_bg_color: "#F0F0F0"
+    input_text_color: "#646464"
+    comment_color: "#969696"
+    shadow_color: "#0000000F"
+
+  toolbar:
+    background_color: "#FFFFFF"
+    border_color: "#C7D1E0"
+    grip_color: "#99ADC7B3"
+    mode_chinese_bg_color: "#339AF5"
+    mode_english_bg_color: "#737F94"
+    mode_text_color: "#FFFFFF"
+    full_width_on_bg_color: "#2EB899"
+    full_width_off_bg_color: "#E6EAEF"
+    full_width_on_color: "#FFFFFF"
+    full_width_off_color: "#59667A"
+    punct_chinese_bg_color: "#F58543"
+    punct_english_bg_color: "#E6EAEF"
+    punct_chinese_color: "#FFFFFF"
+    punct_english_color: "#59667A"
+    settings_bg_color: "#E6EAEF"
+    settings_icon_color: "#7A66B8"
+    settings_hole_color: "#E6EAEF"
+
+  popup_menu:
+    background_color: "#FFFFFF"
+    border_color: "#C7C7C7"
+    text_color: "#000000"
+    disabled_color: "#A1A1A1"
+    hover_bg_color: "#0078D4"
+    hover_text_color: "#FFFFFF"
+    separator_color: "#DBDBDB"
+
+  tooltip:
+    background_color: "#3C3C3CF0"
+    text_color: "#FFFFFF"
+
+  mode_indicator:
+    background_color: "#323232E6"
+    text_color: "#FFFFFF"
+
+dark:
+  candidate_window:
+    background_color: "#2D2D2D"
+    border_color: "#404040"
+    text_color: "#E0E0E0"
+    index_color: "#FFFFFF"
+    index_bg_color: "#4285F4"
+    hover_bg_color: "#3D4A5C"
+    selected_bg_color: "#3D4A5C"
+    input_bg_color: "#3A3A3A"
+    input_text_color: "#B0B0B0"
+    comment_color: "#808080"
+    shadow_color: "#0000001A"
+
+  toolbar:
+    background_color: "#2D2D2D"
+    border_color: "#404040"
+    grip_color: "#5A5A5AB3"
+    mode_chinese_bg_color: "#339AF5"
+    mode_english_bg_color: "#5A5A5A"
+    mode_text_color: "#FFFFFF"
+    full_width_on_bg_color: "#2EB899"
+    full_width_off_bg_color: "#404040"
+    full_width_on_color: "#FFFFFF"
+    full_width_off_color: "#B0B0B0"
+    punct_chinese_bg_color: "#F58543"
+    punct_english_bg_color: "#404040"
+    punct_chinese_color: "#FFFFFF"
+    punct_english_color: "#B0B0B0"
+    settings_bg_color: "#404040"
+    settings_icon_color: "#9B8CCE"
+    settings_hole_color: "#404040"
+
+  popup_menu:
+    background_color: "#2D2D2D"
+    border_color: "#404040"
+    text_color: "#E0E0E0"
+    disabled_color: "#707070"
+    hover_bg_color: "#0078D4"
+    hover_text_color: "#FFFFFF"
+    separator_color: "#404040"
+
+  tooltip:
+    background_color: "#1E1E1EF0"
+    text_color: "#E0E0E0"
+
+  mode_indicator:
+    background_color: "#1E1E1EE6"
+    text_color: "#E0E0E0"

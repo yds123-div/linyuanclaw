@@ -1,0 +1,12 @@
+{
+  "modes": {
+    "日常聊天": {
+      "name": "日常聊天"
+    },
+    "客服模式": {
+      "name": "客服模式"
+    }
+  },
+  "active_mode": "",
+  "mode_enabled": false
+}

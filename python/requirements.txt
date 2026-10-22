@@ -1,0 +1,37 @@
+# LinClaw Python Backend Dependencies
+# Generated for PyInstaller packaging
+
+# Core
+numpy>=1.24.0
+Pillow>=10.0.0
+
+# Vision / OCR
+opencv-python>=4.8.0
+rapidocr-onnxruntime>=1.2.0
+
+# RPA / Automation (特殊包，从旧 venv 复制或手动安装)
+# pyclick>=0.0.2         # PyPI 上版本为 0.0.2，非 2.0.0
+# interception>=0.6.0     # PyPI 有但不一定兼容所有 Python 版本
+
+# UI Automation (五笔候选框实时读取)
+uiautomation>=2.0.29
+pywin32>=306
+comtypes>=1.4.0
+
+# Web Server (for Python backend)
+fastapi>=0.100.0
+uvicorn>=0.23.0
+pydantic>=2.0.0
+httpx>=0.24.0
+python-multipart>=0.0.6
+
+# Database
+sqlalchemy>=2.0.0
+PyJWT>=2.8.0
+
+# NLP
+jieba>=0.42.1
+
+# PDF / DOCX
+PyPDF2>=3.0.0
+python-docx>=1.0.0

@@ -1,0 +1,49 @@
+# ============== Python 构建产物 ==============
+python/build/
+python/dist/
+python/*.exe
+python/__pycache__/
+python/*/__pycache__/
+*.pyc
+
+# ============== Electron 构建产物 ==============
+electron/dist/
+electron/node_modules/
+
+# ============== 运行时数据（用户隐私）============
+python/data/
+python/data/**/*.json
+python/data/**/*.db
+python/logs/
+config/config_user_*.json
+
+# ============== 调试文件 ==============
+python/config/debug/
+
+# ============== 操作系统 ==============
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ============== 环境/密钥 ==============
+.env
+.env.local
+*.key
+*.pem
+
+# ============== IDE =-------------
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ============== 开源副本额外排除 ==============
+python/dist_obf/
+python/**/*.pyd
+python/**/*.so
+*.log
+node_modules/
+pythonvenv/
+venv/
+config/config_user_*.json
+# windinput 运行时二进制与数据需要入库，构建依赖它们

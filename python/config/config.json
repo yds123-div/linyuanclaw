@@ -1,0 +1,102 @@
+{
+  "vision_provider": "qwen",
+  "vision_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "vision_api_key": "",
+  "vision_model": "qwen-vl-plus",
+  "chat_provider": "qwen",
+  "chat_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "chat_api_key": "",
+  "chat_model": "qwen-plus",
+  "system_prompt": "",
+  "reply_rate": 0.95,
+  "hourly_max": 30,
+  "daily_max": 200,
+  "night_mode": false,
+  "night_start": "23:00",
+  "night_end": "08:00",
+  "cooldown_after_reply": 15,
+  "typing_speed_min": 50,
+  "typing_speed_max": 150,
+  "typo_rate": 0,
+  "max_contacts_per_round": 5,
+  "poll_interval_ms": 1000,
+  "handle_threshold": 8,
+  "python_port": 9527,
+  "enable_memory": true,
+  "memory_max_context": 50,
+  "memory_max_storage_gb": 5.0,
+  "input_mode": "wubi",
+  "reply_language": "chinese",
+  "english_paste_threshold": 50,
+  "max_chinese_reply_len": 2000,
+  "max_english_reply_len": 3000,
+  "product_recommend_enabled": false,
+  "products": [],
+  "knowledge_base_enabled": false,
+  "auto_fetch_contact_id": false,
+  "recheck_after_reply": true,
+  "temperature": 0.7,
+  "chat_button_fallback": true,
+  "enable_group_reply": true,
+  "my_display_name": "",
+  "group_reply_rate": 0.3,
+  "group_reply_mode": "smart",
+  "group_reply_whitelist": [],
+  "group_reply_at_always": true,
+  "private_reply_whitelist": [],
+  "human_transfer": {
+    "enabled": false,
+    "keyword_enabled": true,
+    "keywords": [],
+    "ai_sentiment_enabled": false,
+    "cooldown_seconds": 300,
+    "sound_enabled": true,
+    "sound_file": ""
+  },
+  "model_mode": "separate",
+  "multimodal_provider": "qwen",
+  "multimodal_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "multimodal_api_key": "",
+  "multimodal_model": "qwen-vl-max",
+  "dpi_scale": "auto",
+  "custom_window_regions": {},
+  "custom_window_class": "",
+  "custom_regions_enabled": false,
+  "custom_window_title": "",
+  "opencv_bubble_enabled": true,
+  "contact_id_screenshot_enabled": true,
+  "active_platform": "微信",
+  "platforms": {
+    "微信": {
+      "window": {
+        "class": "",
+        "title": "",
+        "regions": {},
+        "enabled": false
+      },
+      "message_detection": {
+        "method": "handlecount",
+        "threshold": 8,
+        "interval_ms": 1000
+      },
+      "unread_detection": {
+        "enabled": true,
+        "color_h_min": 0,
+        "color_h_max": 20,
+        "color_s_min": 100,
+        "color_s_max": 255,
+        "color_v_min": 100,
+        "color_v_max": 255,
+        "min_radius": 5
+      },
+      "message_recognition": {
+        "method": "opencv",
+        "opencv_crop_params": {},
+        "opencv_line_params": {}
+      },
+      "send_reply": {
+        "method": "enter"
+      }
+    }
+  }
+}

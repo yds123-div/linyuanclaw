@@ -1,0 +1,178 @@
+THIRD-PARTY NOTICES
+====================
+This software uses the following open-source components.
+
+All components listed below are used in compliance with their respective licenses.
+For details, see the source links provided.
+
+---
+
+## Python Dependencies
+
+1. NumPy
+   Source: https://github.com/numpy/numpy
+   License: BSD 3-Clause
+   Copyright (c) 2005-2024, NumPy Developers
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files (the "Software"), to deal
+   in the Software without restriction, including without limitation the rights
+   to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+   copies of the Software, and to permit persons to whom the Software is
+   furnished to do so, subject to the following conditions:
+   Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Pillow (PIL)
+   Source: https://github.com/python-pillow/Pillow
+   License: HPND (Historical Permission Notice and Disclaimer)
+   Copyright (c) 1995-2011, PIL Kit Developers
+   Permission to use, copy, modify, and distribute this software and its
+   documentation for any purpose and without fee is hereby granted.
+
+3. OpenCV (opencv-python)
+   Source: https://github.com/opencv/opencv
+   License: Apache License 2.0
+   Copyright (c) 2024, OpenCV Team
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+
+4. RapidOCR (rapidocr-onnxruntime)
+   Source: https://github.com/RapidAI/RapidOCR
+   License: Apache License 2.0
+   Copyright (c) RapidAI Team
+   Licensed under the Apache License, Version 2.0 (the "License").
+
+5. ONNX Runtime
+   Source: https://github.com/microsoft/onnxruntime
+   License: MIT License
+   Copyright (c) Microsoft Corporation
+   Permission is hereby granted, free of charge, to any person obtaining a copy
+   of this software and associated documentation files, to deal in the Software
+   without restriction.
+
+6. pyclick
+   Source: https://github.com/cxj945/pyclick
+   License: MIT License
+
+7. interception-python
+   Source: https://github.com/oblitum/Interception
+   License: LGPL (non-commercial) / Commercial License (commercial use)
+   Copyright (c) oblitum (Francisco Lopes)
+   NOTE: This project uses the Interception driver for keyboard/mouse input simulation.
+   The Interception driver is licensed under LGPL for non-commercial use.
+   Commercial use requires a separate commercial license.
+   Contact: francisco@oblita.com
+
+8. FastAPI
+   Source: https://github.com/fastapi/fastapi
+   License: MIT License
+   Copyright (c) 2018-2024, Sebastian Ramirez
+
+9. Uvicorn
+   Source: https://github.com/encode/uvicorn
+   License: BSD 3-Clause
+   Copyright (c) 2017-2024, Encode OSS Ltd
+
+10. Pydantic
+    Source: https://github.com/pydantic/pydantic
+    License: MIT License
+    Copyright (c) 2017-2024, Samuel Colvin
+
+11. SQLAlchemy
+    Source: https://github.com/sqlalchemy/sqlalchemy
+    License: MIT License
+    Copyright (c) 2005-2024, Michael Bayer
+
+12. PyJWT
+    Source: https://github.com/jpadilla/pyjwt
+    License: MIT License
+    Copyright (c) 2015-2024, Jose Padilla
+
+13. jieba
+    Source: https://github.com/fxsjy/jieba
+    License: MIT License
+    Copyright (c) 2008-2024, Sun Junyi
+
+14. PyPDF2
+    Source: https://github.com/py-pdf/PyPDF2
+    License: MIT License
+    Copyright (c) 2006-2024, Phaseit, Inc.
+
+15. python-docx
+    Source: https://github.com/python-openxml/python-docx
+    License: MIT License
+    Copyright (c) 2013-2024, Steve Canny, Mike Verdone
+
+16. Cython
+    Source: https://github.com/cython/cython
+    License: Apache License 2.0
+    Copyright (c) 2024, Cython Contributors
+    Used as build tool only (not distributed in final product).
+
+17. PyInstaller
+    Source: https://github.com/pyinstaller/pyinstaller
+    License: GPL 2.0 (with PyInstaller Exception)
+    Copyright (c) 2005-2024, PyInstaller Development Team
+    NOTE: PyInstaller is GPL, but the PyInstaller Exception allows packaged
+    applications to be distributed under any license without GPL infection.
+    PyInstaller is used as a build tool only (not distributed in final product).
+
+---
+
+## JavaScript / Node Dependencies
+
+18. Electron
+    Source: https://github.com/electron/electron
+    License: MIT License
+    Copyright (c) 2014-2024, GitHub Inc.
+
+19. electron-builder
+    Source: https://github.com/electron-userland/electron-builder
+    License: MIT License
+    Copyright (c) 2015-2024, electron-builder Contributors
+
+20. electron-updater
+    Source: https://github.com/electron-userland/electron-update
+    License: MIT License
+    Copyright (c) 2016-2024, electron-builder Contributors
+
+---
+
+## Data / Code Tables
+
+21. cof86 - 五笔86码表
+    Source: https://github.com/limaofu/cof86
+    License: MIT License
+    Copyright (c) limaofu
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+22. wubi-lex - 微软五笔码表工具（码表格式参考）
+    Source: https://github.com/aardio/wubi-lex
+    License: MIT License
+    Copyright (c) aardio
+    The same MIT License terms as above apply.
+
+---
+
+USAGE NOTES
+-----------
+
+- The wubi86.json code table file (python/rpa/wubi86.json) is derived from cof86.
+- The deploy_wubi_lex.py script generates ChsWubi.lex files based on the binary
+  format documented in wubi-lex's lexFile.aardio source code.
+- Both components are licensed under MIT, which permits commercial use, modification,
+  and distribution with proper attribution.
+- The Interception driver (interception-python / install-interception.exe) is
+  licensed under LGPL for non-commercial use. Commercial distribution requires
+  a separate commercial license from the copyright holder.
+- Cython and PyInstaller are build tools used during development and are not
+  distributed in the final product.
+- ONNX Runtime models bundled with RapidOCR are subject to the PaddleOCR model
+  license (Apache 2.0).

@@ -1,0 +1,832 @@
+# -*- coding: utf-8 -*-
+"""
+Lin渊Claw - 回复引擎 + 核心处理流程
+包含：生成回复、发送回复、主处理循环 process_message、消息回调 on_message_detected
+"""
+import random
+import threading
+import time
+import numpy as np
+from datetime import datetime
+
+from ai.reply_generator import generate_reply, generate_unified_reply
+from ai.chat_memory import (
+    add_message, add_group_message, add_message_with_translation,
+    find_unreplied_messages, get_contact_id,
+    save_contact_id as _save_contact_id,
+    should_auto_reply,
+)
+from ai.human_transfer import check_need_transfer
+
+import core.globals as G
+# 使用 G.xxx 而非 from import，避免值拷贝导致启动时注入的实例为 None
+from core.chat_recognizer import (
+    _recognize_current_chat, _should_reply, _is_directed_at_me,
+    _save_messages, _open_first_unread_chat, _try_fetch_contact_id,
+)
+from core.app_helpers import _validate_ai_config, get_active_model_config
+
+
+def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: bool = False,
+                               group_member_count: int = 0):
+    """调用 AI 生成回复并通过 RPA 发送
+
+    根据当前 model_mode 自动选择分离模式(generate_reply)或统一模式(generate_unified_reply)。
+    返回 True 表示成功，False 表示失败或已停止
+    """
+    # 在开始前检查是否已停止
+    if not G.is_running:
+        G.logger.info("已收到停止信号，跳过生成回复")
+        return False
+    
+    # 当前时间（用于 AI 知道现在几点，回复时间相关问题）
+    _now = datetime.now()
+    _weekday = '一二三四五六日'[_now.weekday()]
+    _time_info = f"{_now.year}年{_now.month}月{_now.day}日 星期{_weekday} {_now.hour}:{_now.minute:02d}"
+
+    # 单通道人格：统一使用 system_prompt
+    _sp = c.get("system_prompt", "")
+
+    # 把当前时间和口语化指令注入 system_prompt
+    _time_prefix = (
+        f"[内部参考时间：{_time_info} — 这是系统时间，仅作参考。"
+        f"历史对话中每条消息前有精确时间戳[年-月-日 时:分]。"
+        f"回复时关于时间的表达要像真人：\n"
+        f"1. 对方问现在几点/今天几号 → 用口语（\"下午三点半\"\"周三下午\"），不要报精确数据\n"
+        f"2. 提到过去的聊天 → 用相对时间，不要照搬时间戳数据\n"
+        f"   - 今天的事 → \"刚才\"\"中午\"\"上午\"\n"
+        f"   - 1~2天内 → \"昨天\"\"前天\"\n"
+        f"   - 本周内 → \"周一\"\"周三下午\"（可以具体到星期几+时段）\n"
+        f"   - 上周/前几周 → \"上周\"\"上周三\"\"大概一周前\"\n"
+        f"   - 上个月/几个月前 → \"上个月\"\"大概两个月前\"\n"
+        f"   - 去年/更久 → \"去年\"\"去年十月份左右\"（记得月份就行，别精确到日）\n"
+        f"3. 自然人不会记得每件事的精确日期，但也别太模糊。大概记住\"什么时候的事\"就够真实了\n"
+        f"4. 如果对方反复追问好几次，或者这件事比较重要需要确认具体日期 → 可以给出准确的年月日，精确到天就行，比如\"去年10月15号\"\"上周三，4月30号\"，但不要报出时和分]"
+    )
+    if _sp:
+        if "内部参考时间" not in _sp[:30]:
+            _sp = f"{_time_prefix}\n{_sp}"
+    else:
+        _sp = _time_prefix
+
+    try:
+        _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
+
+        # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
+        if c.get("model_mode") == "unified":
+            _unified_result = _handle_unified_mode(
+                c,
+                contact_name=contact_name,
+                is_group=is_group,
+                my_name=c.get("my_display_name", ""),
+                group_member_count=group_member_count,
+            )
+            if not _unified_result or not _unified_result.get("reply"):
+                G.logger.warning("全模态统一调用未生成回复")
+                return False
+            reply = _unified_result.get("reply")
+        # ===== 分离模式：纯文本AI生成回复 =====
+        else:
+            reply = generate_reply(
+                messages=messages,
+                api_key=_chat_key,
+                model=_chat_model,
+                base_url=_chat_url,
+                system_prompt=_sp,
+                contact_name=contact_name,
+                enable_memory=c.get("enable_memory", True),
+                memory_max_context=c.get("memory_max_context", 50),
+                reply_language=c.get("reply_language", "chinese"),
+                product_recommend_enabled=c.get("product_recommend_enabled", False),
+                products=c.get("products", []),
+                knowledge_base_enabled=c.get("knowledge_base_enabled", False),
+                max_chinese_reply_len=c.get("max_chinese_reply_len", 2000),
+                max_english_reply_len=c.get("max_english_reply_len", 3000),
+                is_group=is_group,
+                my_name=c.get("my_display_name", ""),
+                group_member_count=group_member_count,
+                temperature=c.get("temperature"),
+                banned_words=c.get("banned_words", []) if c.get("banned_words_enabled", False) else [],
+                banned_words_mode=c.get("banned_words_mode", "exact"),
+                banned_words_action=c.get("banned_words_action", "star"),
+            )
+    except Exception as e:
+        G.logger.error("生成回复失败: %s", e)
+        return False
+
+    if not reply:
+        G.logger.warning("模型未生成可用回复")
+        return False
+    
+    # 发送前再次检查是否已停止
+    if not G.is_running:
+        G.logger.info("已收到停止信号，取消发送回复")
+        return False
+
+    G.logger.info("开始发送回复: %s", reply[:50])
+    _vision_key, _vision_model, _vision_url = get_active_model_config(c, "vision")
+    ok = G.rpa_executor.send_message(
+        reply,
+        speed_min=c.get("typing_speed_min", 50),
+        speed_max=c.get("typing_speed_max", 150),
+        api_key=_vision_key,
+        vision_model=_vision_model,
+        vision_base_url=_vision_url,
+        input_mode=c.get("input_mode", "wubi"),
+        mixed_threshold=c.get("mixed_threshold", 20),
+        english_paste_threshold=c.get("english_paste_threshold", 50),
+    )
+    G.logger.info("rpa_executor.send_message 返回: %s", ok)
+    
+    if ok:
+        _chat_key2, _chat_model2, _chat_url2 = get_active_model_config(c, "chat")
+        if c.get("enable_memory", True) and reply:
+            G.logger.debug("回复成功，保存回复内容到记忆...")
+            if is_group:
+                add_group_message(contact_name, "self", reply,
+                    api_key=_chat_key2,
+                    model=_chat_model2,
+                    base_url=_chat_url2)
+            else:
+                add_message_with_translation(contact_name, "self", reply,
+                    api_key=_chat_key2,
+                    model=_chat_model2,
+                    base_url=_chat_url2)
+            G.logger.debug("回复内容保存完成")
+        G.rate_limiter.record_reply()
+        G.logger.info("自动回复成功: %s", reply)
+        return True
+
+    G.logger.error("自动回复发送失败")
+    return False
+
+
+def process_message():
+    """核心处理流程
+    
+    架构设计：
+      - 正常状态由 MessageMonitor 持续轮询 HandleCount（每秒一次）
+      - 收到信号后触发此函数，暂停监控（避免自身操作产生噪音）
+      - 批量处理完所有未读后，立刻恢复监控
+    """
+    with G.processing_lock:
+        G.processing = True
+
+    if not G.window_helper.is_im_running():
+        G.logger.error("目标软件未运行")
+        with G.processing_lock:
+            G.processing = False
+        return
+
+    # ★ 多窗口：确保 active_hwnd 对应的窗口激活到前台
+    active_hwnd = G.window_helper.get_active_hwnd()
+    if active_hwnd:
+        G.logger.info("激活目标微信窗口: hwnd=%s", active_hwnd)
+        G.window_helper.bring_to_front(active_hwnd)
+    else:
+        # 无 active_hwnd 时，激活默认找到的窗口
+        hwnd = G.window_helper.find_im_window()
+        if hwnd:
+            G.window_helper.bring_to_front(hwnd)
+
+    from config_manager import get_config
+    c = get_config()
+    config_error = _validate_ai_config(c)
+    if config_error:
+        G.logger.error(config_error)
+        with G.processing_lock:
+            G.processing = False
+        return
+
+    G.monitor.pause(active_hwnd)  # 双保险：确保暂停当前窗口的监控
+    G.rate_limiter.lock_messages()
+    G.logger.info("开始自动回复流程")
+
+    time.sleep(random.uniform(0.25, 0.8))
+
+    try:
+        can_reply, reason = G.rate_limiter.can_reply(check_lock=False)
+        if not can_reply:
+            G.logger.info("本次跳过回复: %s", reason)
+            return
+
+        G.logger.info("[诊断] rate_limiter.can_reply 通过，进入批量处理循环")
+
+        max_rounds = int(c.get("max_contacts_per_round", 5) or 5)
+        contacts_handled = 0
+        check_mode = False
+        stay_on_current = False
+        handled_any = False
+        total_replies = 0
+        MAX_TOTAL_REPLIES = 15
+        fallback_retries = 0
+        MAX_FALLBACK_RETRIES = 3
+
+        # ========== 批量处理现有未读 ==========
+        G.logger.info("[诊断] 进入 while 循环，contacts_handled=%d", contacts_handled)
+        while contacts_handled < max_rounds:
+            if not G.is_running:
+                G.logger.info("收到停止信号，退出处理")
+                break
+
+            if not check_mode:
+                G.logger.info("[诊断] 准备调用 _open_first_unread_chat()")
+                if not _open_first_unread_chat():
+                    G.logger.info("本轮未检测到未读会话")
+                    break
+                G.logger.info("[诊断] _open_first_unread_chat() 返回成功")
+                contacts_handled += 1
+                G.logger.info("===== 处理第 %d/%d 个未读会话 =====", contacts_handled, max_rounds)
+                stay_on_current = False
+
+            G.logger.info("[诊断] 准备调用 _recognize_current_chat()")
+
+            # ===== 统一模式与分离模式共享识别步骤 =====
+            # 统一模式也先做 OCR 识别联系人信息，以便：
+            # 1. 注入记忆和群聊上下文到 AI 请求
+            # 2. 执行群聊过滤、白名单、转人工、刷屏等逻辑
+            result = _recognize_current_chat(c)
+            G.logger.info("[诊断] _recognize_current_chat 返回: %s", "有结果" if result else "None")
+            if not result:
+                G.logger.warning("当前会话识别失败，尝试下一个")
+                check_mode = False
+                stay_on_current = False
+                continue
+
+            contact_name = result.get("contact_name") or "未知联系人"
+            messages = result.get("messages") or []
+            is_group = result.get("is_group", False)
+            group_member_count = result.get("group_member_count", 0) or 0
+
+            # 群聊开关检查
+            if is_group and not c.get("enable_group_reply", True):
+                G.logger.info("群聊回复已关闭，跳过群聊「%s」", contact_name)
+                if c.get("enable_memory", True):
+                    _save_messages(c, contact_name, messages, is_group=True)
+                check_mode = False
+                stay_on_current = False
+                continue
+
+            # 群聊专属过滤
+            if is_group:
+                _my_name = c.get("my_display_name", "").strip()
+                _at_always = c.get("group_reply_at_always", True)
+                _group_mode = c.get("group_reply_mode", "smart")
+                _whitelist = c.get("group_reply_whitelist", []) or []
+
+                _last_sender = ""
+                for m in reversed(messages):
+                    if m.get("role") == "other":
+                        _last_sender = str(m.get("sender", "")).strip()
+                        break
+
+                _is_at_me = _is_directed_at_me(messages, _my_name)
+
+                if _group_mode == "all":
+                    G.logger.info("群聊all模式：全部回复，跳过过滤")
+
+                elif _whitelist or _group_mode == "direct":
+                    if _whitelist and _last_sender and _last_sender not in _whitelist:
+                        if _at_always and _is_at_me:
+                            G.logger.info("群聊：「%s」不在白名单但@我了且特权开，放行", _last_sender)
+                        else:
+                            G.logger.info("群聊白名单过滤：发送者「%s」不在白名单中，跳过", _last_sender)
+                            if c.get("enable_memory", True) and contact_name:
+                                _save_messages(c, contact_name, messages, is_group=True)
+                            check_mode = False
+                            stay_on_current = False
+                            continue
+                    elif _group_mode == "direct" and not _is_at_me:
+                        G.logger.info("群聊direct模式：无人@我，跳过")
+                        if c.get("enable_memory", True) and contact_name:
+                            _save_messages(c, contact_name, messages, is_group=True)
+                        check_mode = False
+                        stay_on_current = False
+                        continue
+                    else:
+                        if _whitelist:
+                            G.logger.info("群聊白名单：发送者「%s」在白名单中，放行", _last_sender)
+                        else:
+                            G.logger.info("群聊direct模式：检测到@消息，放行")
+
+                else:
+                    if _is_at_me and _at_always:
+                        G.logger.info("群聊：检测到@消息或直接对话，走特权通道")
+                    else:
+                        _group_rate = c.get("group_reply_rate", 0.3)
+                        if random.random() > _group_rate:
+                            G.logger.info("群聊概率过滤，跳过（rate=%.2f）", _group_rate)
+                            if c.get("enable_memory", True) and contact_name:
+                                _save_messages(c, contact_name, messages, is_group=True)
+                            check_mode = False
+                            stay_on_current = False
+                            continue
+
+            other_msgs = [m for m in messages if m.get("role") == "other"]
+            if other_msgs:
+                G.spam_tracker.record(contact_name, other_msgs)
+
+            if check_mode:
+                has_new_msg = any(m.get("role") == "other" for m in messages)
+                if has_new_msg:
+                    G.logger.info("检测到当前联系人有新消息，优先回复 (%d 条)", len(messages))
+                    stay_on_current = True
+                else:
+                    G.logger.info("当前联系人无新消息，移到下一个")
+                    check_mode = False
+                    stay_on_current = False
+                    continue
+
+            G.logger.info("当前会话: %s，识别到 %d 条消息", contact_name, len(messages))
+
+            # 新联系人自动获取联系ID
+            G.logger.info("[联系ID] 检查条件: auto_fetch=%s, name=%s, has_cid=%s",
+                       c.get("auto_fetch_contact_id", False),
+                       contact_name,
+                       bool(get_contact_id(contact_name)) if contact_name else "N/A")
+            if is_group:
+                G.logger.info("[联系ID] 当前为群聊，跳过自动获取联系ID")
+            if (c.get("auto_fetch_contact_id", False) and
+                    not is_group and
+                    contact_name and contact_name != "未知联系人" and
+                    not get_contact_id(contact_name)):
+                G.logger.info("新联系人「%s」不在记忆中且无联系ID，尝试自动获取", contact_name)
+                _try_fetch_contact_id(c, contact_name)
+
+            # 私聊白名单过滤
+            if not is_group:
+                _private_whitelist = c.get("private_reply_whitelist", []) or []
+                if _private_whitelist and contact_name and contact_name not in _private_whitelist:
+                    G.logger.info("私聊白名单过滤：联系人「%s」不在白名单中，只记录消息", contact_name)
+                    if c.get("enable_memory", True) and contact_name:
+                        _save_messages(c, contact_name, messages, is_group=False)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
+
+            # 转人工检测
+            transfer_result = check_need_transfer(messages, contact_name, c)
+            if transfer_result:
+                G.logger.info(
+                    "转人工触发! 联系人: %s, 方式: %s, 原因: %s",
+                    contact_name, transfer_result["trigger"], transfer_result["reason"]
+                )
+                if c.get("enable_memory", True) and contact_name:
+                    _save_messages(c, contact_name, messages, is_group=is_group)
+                check_mode = False
+                stay_on_current = False
+                continue
+
+            should_reply_flag, reason = _should_reply(messages)
+            if not should_reply_flag:
+                G.logger.info("会话 %s 本次不回复: %s", contact_name, reason)
+                if c.get("enable_memory", True) and contact_name:
+                    _save_messages(c, contact_name, messages, is_group=is_group)
+                if stay_on_current:
+                    check_mode = True
+                    time.sleep(0.4)
+                    continue
+                else:
+                    check_mode = False
+                    continue
+
+            # 跨轮次刷屏检测
+            is_spam, spam_text, spam_count, in_cooldown = G.spam_tracker.is_spamming(contact_name)
+            if is_spam:
+                if in_cooldown:
+                    G.logger.info("刷屏冷却中: 联系人「%s」仍在冷却期，跳过回复", contact_name)
+                else:
+                    G.logger.info("刷屏检测触发: 联系人「%s」在 %ds 内重复发送「%s」共 %d 次（阈值 %d），进入冷却 %ds",
+                                contact_name, G.spam_tracker.window_seconds, spam_text, spam_count,
+                                G.spam_tracker.threshold, G.spam_tracker.cooldown_seconds)
+                if c.get("enable_memory", True) and contact_name:
+                    _save_messages(c, contact_name, messages, is_group=is_group)
+                check_mode = False
+                continue
+
+            # 黑名单检查 + 回复
+            if should_auto_reply(contact_name):
+                if c.get("enable_memory", True) and contact_name:
+                    unreplied = find_unreplied_messages(contact_name, messages, is_group=is_group)
+                    if unreplied:
+                        _save_messages(c, contact_name, unreplied, is_group=is_group, mark_replied=True)
+
+                # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
+                if c.get("model_mode") == "unified":
+                    _unified_result = _handle_unified_mode(
+                        c,
+                        contact_name=contact_name,
+                        is_group=is_group,
+                        my_name=c.get("my_display_name", ""),
+                        group_member_count=group_member_count,
+                    )
+                    if not _unified_result:
+                        G.logger.warning("全模态统一调用失败，跳过")
+                        reply_ok = False
+                    else:
+                        reply_text = _unified_result.get("reply")
+                        if not reply_text:
+                            G.logger.warning("全模态调用未生成回复，跳过")
+                            reply_ok = False
+                        else:
+                            G.logger.info("全模态统一调用: contact=%s, is_group=%s, reply长度=%d",
+                                           contact_name, is_group, len(reply_text))
+                            # 发送回复
+                            _vision_key, _vision_model, _vision_url = get_active_model_config(c, "vision")
+                            _send_ok = G.rpa_executor.send_message(
+                                reply_text,
+                                speed_min=c.get("typing_speed_min", 50),
+                                speed_max=c.get("typing_speed_max", 150),
+                                api_key=_vision_key,
+                                vision_model=_vision_model,
+                                vision_base_url=_vision_url,
+                                input_mode=c.get("input_mode", "wubi"),
+                                mixed_threshold=c.get("mixed_threshold", 20),
+                                english_paste_threshold=c.get("english_paste_threshold", 50),
+                            )
+                            if _send_ok:
+                                G.rate_limiter.record_reply()
+                                G.logger.info("全模态自动回复成功: %s", reply_text[:50])
+                                # 保存回复到记忆（使用实际调用的模型配置）
+                                if c.get("enable_memory", True) and contact_name:
+                                    _multi_key_s, _multi_model_s, _multi_url_s = get_active_model_config(c, "chat")
+                                    if is_group:
+                                        add_group_message(contact_name, "self", reply_text,
+                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s)
+                                    else:
+                                        add_message_with_translation(contact_name, "self", reply_text,
+                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s)
+                                reply_ok = True
+                            else:
+                                G.logger.error("全模态回复发送失败")
+                                reply_ok = False
+
+                # ===== 分离模式（默认）：文本AI生成回复 =====
+                else:
+                    reply_ok = _generate_and_send_reply(c, contact_name, messages, is_group=is_group,
+                                                           group_member_count=group_member_count)
+            else:
+                G.logger.info("联系人「%s」在黑名单中，记录消息但不自动回复", contact_name)
+                if c.get("enable_memory", True) and contact_name:
+                    _save_messages(c, contact_name, messages, is_group=is_group)
+                reply_ok = False
+            handled_any = True
+            total_replies += 1
+
+            if total_replies >= MAX_TOTAL_REPLIES:
+                G.logger.info("已达单次任务回复上限 (%d次)，退出处理", MAX_TOTAL_REPLIES)
+                break
+
+            # 回复后二次检测
+            recheck_enabled = c.get("recheck_after_reply", True)
+            if reply_ok and recheck_enabled:
+                while True:
+                    G.logger.info("回复成功，等待后检测对方是否有新消息...")
+                    time.sleep(random.uniform(0.5, 0.8))
+
+                    re_result = _recognize_current_chat(c)
+                    if not re_result:
+                        G.logger.info("二次检测识别失败，退出")
+                        break
+
+                    re_messages = re_result.get("messages") or []
+
+                    latest_other = None
+                    for m in reversed(re_messages):
+                        if m.get("role") == "other":
+                            latest_other = m
+                            break
+
+                    if not latest_other:
+                        G.logger.info("当前聊天框无对方消息，退出二次检测")
+                        break
+
+                    unreplied = find_unreplied_messages(contact_name, [latest_other], is_group=is_group)
+
+                    if unreplied:
+                        if c.get("enable_memory"):
+                            _save_messages(c, contact_name, [latest_other], is_group=is_group, mark_replied=True)
+                        G.logger.info("检测到「%s」对方有新消息，回复最新一条", contact_name)
+
+                        should_auto = should_auto_reply(contact_name)
+                        if should_auto:
+                            reply_ok = _generate_and_send_reply(c, contact_name, [latest_other], is_group=is_group,
+                                                                   group_member_count=group_member_count)
+                            total_replies += 1
+                            if not reply_ok:
+                                G.logger.info("二次检测回复失败，退出二次检测循环")
+                                break
+                            if total_replies >= MAX_TOTAL_REPLIES:
+                                G.logger.info("已达单次任务回复上限 (%d次)，退出二次检测", MAX_TOTAL_REPLIES)
+                                break
+                            continue
+                        else:
+                            G.logger.info("联系人「%s」在黑名单中，退出二次检测", contact_name)
+                            break
+                    else:
+                        # 再等一次复检，防止消息延迟未渲染
+                        G.logger.info("对方最新消息已标记已回复，等待后复检...")
+                        time.sleep(random.uniform(0.5, 0.8))
+                        re_result2 = _recognize_current_chat(c)
+                        if re_result2:
+                            re_messages2 = re_result2.get("messages") or []
+                            latest_other2 = None
+                            for m2 in reversed(re_messages2):
+                                if m2.get("role") == "other":
+                                    latest_other2 = m2
+                                    break
+                            if latest_other2:
+                                unreplied2 = find_unreplied_messages(contact_name, [latest_other2], is_group=is_group)
+                                if unreplied2:
+                                    if c.get("enable_memory"):
+                                        _save_messages(c, contact_name, [latest_other2], is_group=is_group, mark_replied=True)
+                                    G.logger.info("复检检测到「%s」对方有新消息，回复最新一条", contact_name)
+                                    should_auto2 = should_auto_reply(contact_name)
+                                    if should_auto2:
+                                        reply_ok = _generate_and_send_reply(c, contact_name, [latest_other2], is_group=is_group,
+                                                                               group_member_count=group_member_count)
+                                        total_replies += 1
+                                        if not reply_ok:
+                                            G.logger.info("复检回复失败，退出二次检测循环")
+                                            break
+                                        if total_replies >= MAX_TOTAL_REPLIES:
+                                            G.logger.info("已达单次任务回复上限 (%d次)，退出二次检测", MAX_TOTAL_REPLIES)
+                                            break
+                                        continue
+                        G.logger.info("复检确认无新消息，退出二次检测")
+                        break
+            else:
+                pass  # 回复失败或未开启二次检测
+
+            # 兜底检测
+            if contacts_handled >= max_rounds:
+                G.logger.info("已达联系人处理上限，跳过兜底检测")
+            elif total_replies >= MAX_TOTAL_REPLIES:
+                G.logger.info("已达回复上限，跳过兜底检测")
+            elif not c.get("chat_button_fallback", True):
+                G.logger.info("聊天按钮兜底检测已关闭，跳过")
+            else:
+                hwnd2 = G.window_helper.find_im_window()
+                contact_rect2 = G.window_helper.get_contact_list_rect(hwnd2) if hwnd2 else None
+                if contact_rect2 and G.red_dot_detector.detect(contact_rect2):
+                    G.logger.info("兜底检测：联系栏仍有红点，继续处理下一个联系人")
+                    continue
+                chat_btn = G.window_helper.get_chat_button_rect(hwnd2) if hwnd2 else None
+                if chat_btn and G.red_dot_detector.detect_chat_button_dot(chat_btn):
+                    fallback_retries += 1
+                    if fallback_retries > MAX_FALLBACK_RETRIES:
+                        G.logger.info("兜底检测：已达最大重试次数 (%d)，退出", MAX_FALLBACK_RETRIES)
+                        break
+                    cb_x1, cb_y1, cb_x2, cb_y2 = chat_btn
+                    cx = random.randint(cb_x1 + 3, cb_x2 - 3)
+                    cy = random.randint(cb_y1 + 3, cb_y2 - 3)
+                    G.logger.info("兜底检测：联系栏无红点，聊天按钮有红点，双击定位 (第%d次)", fallback_retries)
+                    G.rpa_executor.click_at(cx, cy)
+                    time.sleep(random.uniform(0.08, 0.15))
+                    G.rpa_executor.click_at(cx, cy, move=False)
+                    time.sleep(random.uniform(0.4, 0.7))
+                    contacts_handled = 0
+                    continue
+                # 复检：等待后再次检测红点，防止延迟渲染漏检
+                G.logger.info("兜底检测：首次未检测到红点，等待后复检...")
+                time.sleep(random.uniform(0.5, 0.8))
+                hwnd3 = G.window_helper.find_im_window()
+                contact_rect3 = G.window_helper.get_contact_list_rect(hwnd3) if hwnd3 else None
+                if contact_rect3 and G.red_dot_detector.detect(contact_rect3):
+                    G.logger.info("兜底复检：联系栏发现红点，继续处理下一个联系人")
+                    continue
+                chat_btn3 = G.window_helper.get_chat_button_rect(hwnd3) if hwnd3 else None
+                if chat_btn3 and G.red_dot_detector.detect_chat_button_dot(chat_btn3):
+                    fallback_retries += 1
+                    if fallback_retries > MAX_FALLBACK_RETRIES:
+                        G.logger.info("兜底复检：已达最大重试次数 (%d)，退出", MAX_FALLBACK_RETRIES)
+                        break
+                    cb_x1, cb_y1, cb_x2, cb_y2 = chat_btn3
+                    cx = random.randint(cb_x1 + 3, cb_x2 - 3)
+                    cy = random.randint(cb_y1 + 3, cb_y2 - 3)
+                    G.logger.info("兜底复检：聊天按钮有红点，双击定位 (第%d次)", fallback_retries)
+                    G.rpa_executor.click_at(cx, cy)
+                    time.sleep(random.uniform(0.08, 0.15))
+                    G.rpa_executor.click_at(cx, cy, move=False)
+                    time.sleep(random.uniform(0.4, 0.7))
+                    contacts_handled = 0
+                    continue
+                G.logger.info("兜底复检：联系栏和聊天按钮均无红点，任务结束")
+
+    except Exception as e:
+        G.logger.error("处理消息异常: %s", e, exc_info=True)
+    finally:
+        G.logger.info("进入 finally 块，准备恢复监控")
+        G.rate_limiter.unlock_messages()
+        # ★ 只恢复当前处理窗口的监控（其他窗口一直在监听）
+        active_hwnd = G.window_helper.get_active_hwnd()
+        G.monitor.resume(active_hwnd)
+        with G.processing_lock:
+            G.processing = False
+        G.logger.info("任务结束，当前窗口监控已恢复")
+
+        # ★ 消费累积队列：如果有其他窗口的消息信号，自动触发处理
+        _process_pending_signals()
+
+
+def _process_pending_signals():
+    """消费累积队列中的消息信号，逐个触发处理
+
+    在 process_message 的 finally 块中调用：
+    1. 检查是否有累积的其他窗口消息信号
+    2. 如果有，取出第一条，设置 active_hwnd，暂停该窗口监控，启动处理
+    3. 处理完后会再次调此函数，形成递归消费链
+    4. 队列为空时停止
+
+    注意：此函数在 process_message 线程内调用，不需要额外线程
+    """
+    signal = G.monitor.pop_pending_signal()
+    if not signal:
+        G.logger.debug("累积队列为空，无需处理")
+        return
+
+    hwnd, pid = signal
+    G.logger.info("★ 消费累积信号: hwnd=%s pid=%s（剩余: %d）",
+                   hwnd, pid, G.monitor.get_pending_count())
+
+    # 检查窗口是否仍然有效
+    if not G.window_helper.user32.IsWindow(hwnd):
+        G.logger.warning("累积信号窗口 hwnd=%s 已失效，跳过", hwnd)
+        # 递归处理下一条
+        _process_pending_signals()
+        return
+
+    # 检查该窗口是否仍启用
+    if not G.window_helper.is_hwnd_enabled(hwnd):
+        G.logger.info("累积信号窗口 hwnd=%s 已禁用，跳过", hwnd)
+        _process_pending_signals()
+        return
+
+    # 设置为当前处理窗口
+    G.window_helper.set_active_hwnd(hwnd)
+    with G.processing_lock:
+        G.processing = True
+
+    # 只暂停该窗口的监控
+    G.monitor.pause(hwnd)
+    G.rate_limiter.lock_messages()
+    G.logger.info("累积信号触发: 开始处理窗口 hwnd=%s 的消息", hwnd)
+
+    thread = threading.Thread(target=process_message, daemon=True)
+    thread.start()
+
+    # 看门狗
+    def _watchdog(t: threading.Thread):
+        t.join(timeout=480)
+        if t.is_alive():
+            G.logger.warning("⚠️ 累积信号处理线程超时（480s），强制恢复")
+            G.rate_limiter.unlock_messages()
+            with G.processing_lock:
+                G.processing = False
+            G.monitor.resume(hwnd)
+            G.logger.info("看门狗: 累积信号处理监控已强制恢复")
+
+    threading.Thread(target=_watchdog, args=(thread,), daemon=True).start()
+
+
+def on_message_detected(handle_diff, hwnd=0, pid=0):
+    """消息检测回调 — monitor 检测到 HandleCount 变化时触发
+
+    多窗口消息累积机制：
+      - 空闲时：正常触发 process_message
+      - 处理中：如果是其他窗口的信号，累积到 _pending_signals 队列
+      - 如果是当前正在处理的窗口的信号，忽略（已在处理中）
+    """
+    # ★ 多窗口过滤：如果该窗口未勾选回复，直接忽略
+    if hwnd and not G.window_helper.is_hwnd_enabled(hwnd):
+        G.logger.debug("窗口 hwnd=%s 未启用回复，忽略信号", hwnd)
+        return
+
+    with G.processing_lock:
+        if G.processing:
+            # ★ 正在处理消息时，其他窗口的信号不丢弃，累积到队列
+            if hwnd and hwnd != G.monitor._processing_hwnd:
+                G.monitor.add_pending_signal(hwnd, pid)
+                G.logger.info("当前处理中，累积窗口 hwnd=%s pid=%s 的消息信号", hwnd, pid)
+            else:
+                G.logger.debug("当前处理中且同一窗口，忽略信号")
+            return
+        G.processing = True
+
+    # ★ 多窗口路由：切换到触发信号的微信窗口
+    if hwnd and pid:
+        G.window_helper.set_active_hwnd(hwnd)
+        G.logger.info("多窗口路由: 切换到 hwnd=%s pid=%s", hwnd, pid)
+
+    # ★ 只暂停触发窗口的监控（其他窗口继续监听并累积信号）
+    G.monitor.pause(hwnd)
+    G.rate_limiter.lock_messages()
+    G.logger.info("收到新消息信号，已暂停窗口 hwnd=%s 的监控（其他窗口继续监听）", hwnd)
+
+    thread = threading.Thread(target=process_message, daemon=True)
+    thread.start()
+
+    # 看门狗：超时强制恢复监控
+    def _watchdog(t: threading.Thread):
+        t.join(timeout=480)  # 8分钟超时
+        if t.is_alive():
+            G.logger.warning("⚠️ 处理线程超时（480s），强制恢复监控")
+            G.rate_limiter.unlock_messages()
+            with G.processing_lock:
+                G.processing = False
+            G.monitor.resume(hwnd)
+            G.logger.info("看门狗: 监控已强制恢复")
+
+    threading.Thread(target=_watchdog, args=(thread,), daemon=True).start()
+
+
+def _handle_unified_mode(c: dict, contact_name=None, is_group=False,
+                         my_name="", group_member_count=0):
+    """全模态统一模式：截图 → 一次API调用完成识别+回复
+
+    Args:
+        c: 配置字典
+        contact_name: 已识别的联系人名称（来自 OCR 识别），用于记忆注入
+        is_group: 是否群聊
+        my_name: 本机昵称
+        group_member_count: 群人数
+
+    Returns:
+        dict: {"contact_name", "is_group", "messages", "reply", "group_member_count"}
+        或 None（失败时）
+    """
+    import cv2
+    from PIL import ImageGrab
+
+    # 截取聊天窗口截图
+    hwnd = G.window_helper.find_im_window()
+    if not hwnd:
+        G.logger.error("全模态调用：未找到目标窗口")
+        return None
+
+    chat_rect = G.window_helper.get_chat_area_rect(hwnd)
+    if not chat_rect:
+        G.logger.error("全模态调用：无法获取聊天区域")
+        return None
+
+    x1, y1, x2, y2 = chat_rect
+    try:
+        img = ImageGrab.grab(bbox=(x1, y1, x2, y2))
+        img_bgr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+    except Exception as e:
+        G.logger.error("全模态调用：截图失败: %s", e)
+        return None
+
+    # 调用统一API
+    _multi_key, _multi_model, _multi_url = get_active_model_config(c, "chat")
+
+    _sp = c.get("system_prompt", "")
+    _now = datetime.now()
+    _weekday = '一二三四五六日'[_now.weekday()]
+    _time_info = f"{_now.year}年{_now.month}月{_now.day}日 星期{_weekday} {_now.hour}:{_now.minute:02d}"
+    _time_prefix = (
+        f"[内部参考时间：{_time_info} — 这是系统时间，仅作参考。"
+        f"回复时关于时间的表达要像真人：\n"
+        f"1. 对方问现在几点/今天几号 → 用口语（\"下午三点半\"\"周三下午\"），不要报精确数据\n"
+        f"2. 提到过去的聊天 → 用相对时间，不要照搬时间戳数据\n"
+        f"   - 今天的事 → \"刚才\"\"中午\"\"上午\"\n"
+        f"   - 1~2天内 → \"昨天\"\"前天\"\n"
+        f"   - 本周内 → \"周一\"\"周三下午\"\n"
+        f"   - 上周/更久 → \"上周\"\"上个月\"\"去年\"\n"
+        f"3. 自然人不会记得每件事的精确日期，大概记住\"什么时候的事\"就够真实了]"
+    )
+    if _sp:
+        if "内部参考时间" not in _sp[:30]:
+            _sp = f"{_time_prefix}\n{_sp}"
+    else:
+        _sp = _time_prefix
+
+    try:
+        result = generate_unified_reply(
+            image_bgr=img_bgr,
+            api_key=_multi_key,
+            model=_multi_model,
+            base_url=_multi_url,
+            system_prompt=_sp,
+            contact_name=contact_name,
+            enable_memory=c.get("enable_memory", True),
+            memory_max_context=c.get("memory_max_context", 50),
+            reply_language=c.get("reply_language", "chinese"),
+            is_group=is_group,
+            my_name=my_name,
+            group_member_count=group_member_count,
+            temperature=c.get("temperature"),
+            max_chinese_reply_len=c.get("max_chinese_reply_len", 2000),
+            max_english_reply_len=c.get("max_english_reply_len", 3000),
+            product_recommend_enabled=c.get("product_recommend_enabled", False),
+            products=c.get("products", []),
+            knowledge_base_enabled=c.get("knowledge_base_enabled", False),
+            banned_words=c.get("banned_words", []) if c.get("banned_words_enabled", False) else [],
+            banned_words_mode=c.get("banned_words_mode", "exact"),
+            banned_words_action=c.get("banned_words_action", "star"),
+        )
+    except Exception as e:
+        G.logger.error("全模态统一调用异常: %s", e)
+        return None
+
+    return result

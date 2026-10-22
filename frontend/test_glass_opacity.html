@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<title>测试磨砂透明度滑块</title>
+<style>
+:root{
+  --lg-blur:18px;
+  --lg-glass-opacity:0.07;
+}
+body{background:linear-gradient(135deg,#ff6b6b,#4ecdc4,#45b7d1);min-height:100vh;margin:0;padding:40px;font-family:sans-serif;}
+.test-glass{
+  position:relative;overflow:hidden;
+  border-radius:28px;
+  width:300px;height:150px;
+  margin:20px 0;
+}
+.test-glass .lg-backdrop{
+  position:absolute;inset:0;border-radius:inherit;
+  backdrop-filter:blur(var(--lg-blur,18px)) saturate(160%);
+  -webkit-backdrop-filter:blur(var(--lg-blur,18px)) saturate(160%);
+  background:rgba(255,255,255,var(--lg-glass-opacity,0.07));
+}
+.test-glass .lg-content{
+  position:relative;z-index:1;color:#fff;padding:20px;
+}
+label{color:#fff;}
+#val{color:#0f0;font-weight:bold;}
+</style>
+</head>
+<body>
+<h2 style="color:#fff;">磨砂透明度测试</h2>
+<label>磨砂透明度: <span id="val">0.07</span></label><br>
+<input type="range" id="slider" min="0" max="0.5" value="0.07" step="0.01" style="width:300px;">
+<div class="test-glass">
+  <div class="lg-backdrop"></div>
+  <div class="lg-content">这是磨砂玻璃面板，拖滑块看底色透明度变化</div>
+</div>
+<script>
+const slider=document.getElementById('slider');
+const val=document.getElementById('val');
+slider.addEventListener('input',()=>{
+  const v=+slider.value;
+  document.documentElement.style.setProperty('--lg-glass-opacity',v);
+  val.textContent=v.toFixed(2);
+  console.log('设置 --lg-glass-opacity =',v,'| 类型:',typeof v);
+});
+</script>
+</body>
+</html>

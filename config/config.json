@@ -1,0 +1,414 @@
+{
+  "vision_provider": "tencent",
+  "vision_base_url": "https://api.hunyuan.cloud.tencent.com/v1/chat/completions",
+  "vision_api_key": "",
+  "vision_model": "hunyuan-vision",
+  "chat_provider": "tencent",
+  "chat_base_url": "https://api.hunyuan.cloud.tencent.com/v1/chat/completions",
+  "chat_api_key": "",
+  "chat_model": "hunyuan-large",
+  "system_prompt": "",
+  "reply_rate": 1.0,
+  "hourly_max": 50,
+  "daily_max": 300,
+  "night_mode": false,
+  "night_start": "23:00",
+  "night_end": "08:00",
+  "cooldown_after_reply": 0,
+  "typing_speed_min": 100,
+  "typing_speed_max": 120,
+  "typo_rate": 0.0,
+  "max_contacts_per_round": 5,
+  "poll_interval_ms": 1000,
+  "handle_threshold": 8,
+  "enable_memory": true,
+  "memory_max_context": 50,
+  "memory_max_storage_gb": 5.0,
+  "input_mode": "mixed",
+  "mixed_threshold": 100,
+  "reply_language": "auto",
+  "english_paste_threshold": 100,
+  "max_chinese_reply_len": 100,
+  "max_english_reply_len": 200,
+  "temperature": 1.0,
+  "product_recommend_enabled": false,
+  "knowledge_base_enabled": false,
+  "enable_group_reply": true,
+  "my_display_name": "",
+  "group_reply_rate": 1.0,
+  "group_reply_mode": "all",
+  "group_reply_whitelist": [],
+  "group_reply_at_always": true,
+  "private_reply_whitelist": [],
+  "recheck_after_reply": false,
+  "chat_button_fallback": false,
+  "products": [],
+  "auto_fetch_contact_id": false,
+  "banned_words": [],
+  "banned_words_enabled": false,
+  "human_transfer": {
+    "enabled": false,
+    "keyword_enabled": false,
+    "ai_sentiment_enabled": false,
+    "sound_enabled": false,
+    "cooldown_seconds": 300,
+    "keywords": []
+  },
+  "python_port": 9527,
+  "banned_words_mode": "exact",
+  "banned_words_action": "synonym",
+  "stats_start_date": "2026-05-30",
+  "model_mode": "unified",
+  "multimodal_provider": "qwen",
+  "multimodal_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "multimodal_api_key": "",
+  "multimodal_model": "qwen3.5-omni-plus-2026-03-15",
+  "dpi_scale": "auto",
+  "custom_window_regions": {
+    "contact_list": {
+      "x": 55,
+      "y": 84,
+      "w": 182,
+      "h": 726,
+      "type": "rect"
+    },
+    "chat_area": {
+      "x": 290,
+      "y": 85,
+      "w": 695,
+      "h": 572,
+      "type": "rect"
+    },
+    "input_box": {
+      "x": 273,
+      "y": 701,
+      "w": 738,
+      "h": 55,
+      "type": "rect"
+    },
+    "chat_button": {
+      "x": 13,
+      "y": 96,
+      "w": 32,
+      "h": 28,
+      "type": "rect"
+    },
+    "icon_bar": {
+      "x": 1,
+      "y": 45,
+      "w": 55,
+      "h": 765,
+      "type": "rect"
+    },
+    "three_dots": {
+      "x": 257,
+      "y": 52,
+      "w": 28,
+      "h": 28,
+      "type": "rect"
+    },
+    "avatar_button": {
+      "x": 799,
+      "y": 131,
+      "w": 32,
+      "h": 32,
+      "type": "rect"
+    },
+    "bubble_crop": {
+      "x": 289,
+      "y": 84,
+      "w": 697,
+      "h": 573,
+      "type": "rect"
+    },
+    "bubble_left_line": {
+      "x": 301,
+      "y": -119,
+      "w": 0,
+      "h": 0,
+      "type": "line"
+    },
+    "bubble_right_line": {
+      "x": 971,
+      "y": -119,
+      "w": 0,
+      "h": 0,
+      "type": "line"
+    },
+    "ocr_name_bar": {
+      "x": 239,
+      "y": 43,
+      "w": 321,
+      "h": 44,
+      "type": "rect"
+    },
+    "red_dot_sidebar": {
+      "x": 201,
+      "y": 88,
+      "w": 25,
+      "h": 718,
+      "type": "rect"
+    },
+    "contact_id_screenshot": {
+      "x": 237,
+      "y": 86,
+      "w": 303,
+      "h": 560,
+      "type": "rect"
+    }
+  },
+  "custom_window_class": "Chrome_WidgetWin_1",
+  "custom_regions_enabled": true,
+  "custom_window_title": "QQ",
+  "opencv_bubble_enabled": true,
+  "contact_id_screenshot_enabled": true,
+  "active_platform": "sdffsd",
+  "platforms": {
+    "微信": {
+      "window": {
+        "class": "Qt51514QWindowIcon",
+        "title": "΢��",
+        "regions": {
+          "contact_list": {
+            "x": 102,
+            "y": 62,
+            "w": 245,
+            "h": 599,
+            "type": "rect"
+          },
+          "chat_area": {
+            "x": 354,
+            "y": 47,
+            "w": 391,
+            "h": 446,
+            "type": "rect"
+          },
+          "input_box": {
+            "x": 410,
+            "y": 512,
+            "w": 299,
+            "h": 83,
+            "type": "rect"
+          },
+          "chat_button": {
+            "x": 33,
+            "y": 152,
+            "w": 48,
+            "h": 42,
+            "type": "rect"
+          },
+          "icon_bar": {
+            "x": 12,
+            "y": 0,
+            "w": 92,
+            "h": 670,
+            "type": "rect"
+          },
+          "three_dots": {
+            "x": 679,
+            "y": 65,
+            "w": 40,
+            "h": 40,
+            "type": "rect"
+          },
+          "avatar_button": {
+            "x": 402,
+            "y": 146,
+            "w": 46,
+            "h": 46,
+            "type": "rect"
+          },
+          "bubble_crop": {
+            "x": 434,
+            "y": 145,
+            "w": 219,
+            "h": 348,
+            "type": "rect"
+          },
+          "bubble_left_line": {
+            "x": 452,
+            "y": -42,
+            "w": 0,
+            "h": 0,
+            "type": "line"
+          },
+          "bubble_right_line": {
+            "x": 612,
+            "y": -42,
+            "w": 0,
+            "h": 0,
+            "type": "line"
+          },
+          "ocr_name_bar": {
+            "x": 354,
+            "y": 53,
+            "w": 462,
+            "h": 66,
+            "type": "rect"
+          },
+          "red_dot_sidebar": {
+            "x": 147,
+            "y": 62,
+            "w": 60,
+            "h": 599,
+            "type": "rect"
+          },
+          "contact_id_screenshot": {
+            "x": 354,
+            "y": 47,
+            "w": 391,
+            "h": 690,
+            "type": "rect"
+          }
+        },
+        "enabled": true
+      },
+      "message_detection": {
+        "method": "handlecount",
+        "threshold": 8,
+        "interval_ms": 1000
+      },
+      "unread_detection": {
+        "enabled": true,
+        "color_h_min": 0,
+        "color_h_max": 20,
+        "color_s_min": 100,
+        "color_s_max": 255,
+        "color_v_min": 100,
+        "color_v_max": 255,
+        "min_radius": 5
+      },
+      "message_recognition": {
+        "method": "opencv",
+        "opencv_crop_params": {},
+        "opencv_line_params": {}
+      },
+      "send_reply": {
+        "method": "enter"
+      }
+    },
+    "sdffsd": {
+      "window": {
+        "class": "Chrome_WidgetWin_1",
+        "title": "QQ",
+        "regions": {
+          "contact_list": {
+            "x": 55,
+            "y": 84,
+            "w": 182,
+            "h": 726,
+            "type": "rect"
+          },
+          "chat_area": {
+            "x": 290,
+            "y": 85,
+            "w": 695,
+            "h": 572,
+            "type": "rect"
+          },
+          "input_box": {
+            "x": 273,
+            "y": 701,
+            "w": 738,
+            "h": 55,
+            "type": "rect"
+          },
+          "chat_button": {
+            "x": 13,
+            "y": 96,
+            "w": 32,
+            "h": 28,
+            "type": "rect"
+          },
+          "icon_bar": {
+            "x": 1,
+            "y": 45,
+            "w": 55,
+            "h": 765,
+            "type": "rect"
+          },
+          "three_dots": {
+            "x": 257,
+            "y": 52,
+            "w": 28,
+            "h": 28,
+            "type": "rect"
+          },
+          "avatar_button": {
+            "x": 799,
+            "y": 131,
+            "w": 32,
+            "h": 32,
+            "type": "rect"
+          },
+          "bubble_crop": {
+            "x": 289,
+            "y": 84,
+            "w": 697,
+            "h": 573,
+            "type": "rect"
+          },
+          "bubble_left_line": {
+            "x": 301,
+            "y": -119,
+            "w": 0,
+            "h": 0,
+            "type": "line"
+          },
+          "bubble_right_line": {
+            "x": 971,
+            "y": -119,
+            "w": 0,
+            "h": 0,
+            "type": "line"
+          },
+          "ocr_name_bar": {
+            "x": 239,
+            "y": 43,
+            "w": 321,
+            "h": 44,
+            "type": "rect"
+          },
+          "red_dot_sidebar": {
+            "x": 201,
+            "y": 88,
+            "w": 25,
+            "h": 718,
+            "type": "rect"
+          },
+          "contact_id_screenshot": {
+            "x": 237,
+            "y": 86,
+            "w": 303,
+            "h": 560,
+            "type": "rect"
+          }
+        },
+        "enabled": true
+      },
+      "message_detection": {
+        "method": "handlecount",
+        "threshold": 8,
+        "interval_ms": 1000
+      },
+      "unread_detection": {
+        "enabled": true,
+        "color_h_min": 0,
+        "color_h_max": 20,
+        "color_s_min": 100,
+        "color_s_max": 255,
+        "color_v_min": 100,
+        "color_v_max": 255,
+        "min_radius": 5
+      },
+      "message_recognition": {
+        "method": "opencv",
+        "opencv_crop_params": {},
+        "opencv_line_params": {}
+      },
+      "send_reply": {
+        "method": "enter"
+      }
+    }
+  }
+}

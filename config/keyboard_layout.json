@@ -1,0 +1,234 @@
+{
+  "screen_w": 1920,
+  "screen_h": 1080,
+  "kb_y_start": 800,
+  "kb_y_end": 1040,
+  "candidate_y": 764,
+  "x_offset": 0,
+  "keys": {
+    "1": [
+      487,
+      830
+    ],
+    "2": [
+      582,
+      830
+    ],
+    "3": [
+      677,
+      830
+    ],
+    "4": [
+      772,
+      830
+    ],
+    "5": [
+      867,
+      830
+    ],
+    "6": [
+      962,
+      830
+    ],
+    "7": [
+      1057,
+      830
+    ],
+    "8": [
+      1152,
+      830
+    ],
+    "9": [
+      1247,
+      830
+    ],
+    "0": [
+      1342,
+      830
+    ],
+    "backspace": [
+      1482,
+      830
+    ],
+    "q": [
+      532,
+      890
+    ],
+    "w": [
+      627,
+      890
+    ],
+    "e": [
+      722,
+      890
+    ],
+    "r": [
+      817,
+      890
+    ],
+    "t": [
+      912,
+      890
+    ],
+    "y": [
+      1007,
+      890
+    ],
+    "u": [
+      1102,
+      890
+    ],
+    "i": [
+      1197,
+      890
+    ],
+    "o": [
+      1292,
+      890
+    ],
+    "p": [
+      1387,
+      890
+    ],
+    "a": [
+      580,
+      950
+    ],
+    "s": [
+      675,
+      950
+    ],
+    "d": [
+      770,
+      950
+    ],
+    "f": [
+      865,
+      950
+    ],
+    "g": [
+      960,
+      950
+    ],
+    "h": [
+      1055,
+      950
+    ],
+    "j": [
+      1150,
+      950
+    ],
+    "k": [
+      1245,
+      950
+    ],
+    "l": [
+      1340,
+      950
+    ],
+    "shift": [
+      140,
+      1010
+    ],
+    "z": [
+      312,
+      1010
+    ],
+    "x": [
+      411,
+      1010
+    ],
+    "c": [
+      510,
+      1010
+    ],
+    "v": [
+      609,
+      1010
+    ],
+    "b": [
+      708,
+      1010
+    ],
+    "n": [
+      807,
+      1010
+    ],
+    "m": [
+      906,
+      1010
+    ],
+    "chinese": [
+      1003,
+      1010
+    ],
+    "space": [
+      1386,
+      1010
+    ],
+    "enter": [
+      1785,
+      1010
+    ]
+  },
+  "detected_at": "2026-03-28 15:01:27",
+  "vision_provider": "qwen",
+  "vision_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "vision_api_key": "",
+  "vision_model": "qwen-vl-plus",
+  "chat_provider": "qwen",
+  "chat_base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+  "chat_api_key": "",
+  "chat_model": "qwen-plus",
+  "system_prompt": "",
+  "reply_rate": 0.95,
+  "hourly_max": 30,
+  "daily_max": 200,
+  "night_mode": true,
+  "night_start": "23:00",
+  "night_end": "08:00",
+  "cooldown_after_reply": 15,
+  "typing_speed_min": 50,
+  "typing_speed_max": 150,
+  "typo_rate": 0,
+  "max_contacts_per_round": 5,
+  "poll_interval_ms": 1000,
+  "handle_threshold": 8,
+  "python_port": 9527,
+  "enable_memory": true,
+  "memory_max_context": 50,
+  "memory_max_storage_gb": 1.0,
+  "input_mode": "wubi",
+  "mixed_threshold": 20,
+  "reply_language": "chinese",
+  "english_paste_threshold": 50,
+  "max_chinese_reply_len": 2000,
+  "max_english_reply_len": 3000,
+  "product_recommend_enabled": false,
+  "products": [],
+  "knowledge_base_enabled": false,
+  "auto_fetch_contact_id": false,
+  "recheck_after_reply": true,
+  "temperature": 0.7,
+  "chat_button_fallback": true,
+  "enable_group_reply": true,
+  "my_display_name": "",
+  "group_reply_rate": 0.3,
+  "group_reply_mode": "smart",
+  "group_reply_whitelist": [],
+  "group_reply_at_always": true,
+  "private_reply_whitelist": [],
+  "banned_words": [],
+  "banned_words_enabled": false,
+  "human_transfer": {
+    "enabled": false,
+    "keyword_enabled": true,
+    "keywords": [],
+    "ai_sentiment_enabled": false,
+    "cooldown_seconds": 300,
+    "sound_enabled": true,
+    "sound_file": ""
+  },
+  "banned_words_mode": "exact",
+  "banned_words_action": "star"
+}

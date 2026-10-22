@@ -1,0 +1,333 @@
+Third-Party Software Notices
+============================
+
+This software includes the following third-party open source components.
+
+---
+
+1. WindInput
+-----------
+License: MIT License
+Copyright (c) 2026 WindInput Contributors
+https://github.com/huanfeng/WindInput
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+2. rime-wubi86-jidian (极点五笔 for Rime)
+-----------------------------------------
+License: Apache License 2.0
+https://github.com/KyleBing/rime-wubi86-jidian
+
+Used for: Wubi 86 code table data (wubi86_jidian*.dict.yaml files)
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work.
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to the Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner.
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by the Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License.
+      Subject to the terms and conditions of this License, each Contributor
+      hereby grants to You a perpetual, worldwide, non-exclusive, no-charge,
+      royalty-free, irrevocable copyright license to reproduce, prepare
+      Derivative Works of, publicly display, publicly perform, sublicense,
+      and distribute the Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License.
+      Subject to the terms and conditions of this License, each Contributor
+      hereby grants to You a perpetual, worldwide, non-exclusive, no-charge,
+      royalty-free, irrevocable (except as stated in this section) patent
+      license to make, have made, use, offer to sell, sell, import, and
+      otherwise transfer the Work.
+
+   4. Redistribution.
+      You may reproduce and distribute copies of the Work or Derivative Works
+      thereof in any medium, with or without modifications, and in Source or
+      Object form, provided that You meet the following conditions:
+
+      (a) You must give any other recipients of the Work or Derivative Works
+          a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices stating
+          that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works that
+          You distribute, all copyright, patent, trademark, and attribution
+          notices from the Source form of the Work, excluding those notices
+          that do not pertain to any part of the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained within
+          such NOTICE file.
+
+   5. Submission of Contributions.
+      Unless You explicitly state otherwise, any Contribution intentionally
+      submitted for inclusion in the Work by You to the Licensor shall be
+      under the terms and conditions of this License.
+
+   6. Trademarks.
+      This License does not grant permission to use the trade names,
+      trademarks, service marks, or product names of the Licensor.
+
+   7. Disclaimer of Warranty.
+      Unless required by applicable law or agreed to in writing, Licensor
+      provides the Work on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS
+      OF ANY KIND.
+
+   8. Limitation of Liability.
+      In no event shall Licensor be liable for any direct, indirect,
+      incidental, special, exemplary, or consequential damages.
+
+   9. Accepting Warranty or Additional Liability.
+      While redistributing the Work or Derivative Works thereof, You may
+      choose to offer, and charge a fee for, acceptance of support, warranty,
+      indemnity, or other liability obligations.
+
+---
+
+3. OpenCC (开放中文转换)
+------------------------
+License: Apache License 2.0
+Copyright (c) 2010-2021 BYVoid
+https://github.com/BYVoid/OpenCC
+
+Used for: Simplified-Traditional Chinese conversion data (opencc/*.octrie files)
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+---
+
+4. pinyin-data
+--------------
+License: MIT License
+Copyright (c) 2016 mozillazg
+https://github.com/mozillazg/pinyin-data
+
+Used for: Pinyin pronunciation data for tooltip display (compiled into binary)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+5. wubi86_chaizi.txt (五笔86拆字数据库)
+---------------------------------------
+Used for: Wubi character decomposition hints (tooltip display)
+
+This data file originates from Wubi input method community resources.
+Original author and copyright status are unknown. No license or copyright
+notice was included with the original distribution.
+
+---
+
+6. HeiTiZiGen.ttf (黑体字根字体)
+--------------------------------
+Used for: Rendering Wubi radical characters in PUA private use area
+(for character decomposition tooltips)
+
+This font file originates from Wubi input method community resources.
+Original author and copyright status are unknown. No license or copyright
+notice was included with the original distribution.
+
+---
+
+7. Go Dependencies (compiled into wind_input.exe)
+--------------------------------------------------
+The following Go modules are statically linked into the input engine:
+
+- github.com/Microsoft/go-winio v0.6.2 — MIT License
+- github.com/gogpu/gg v0.48.3 — MIT License
+- github.com/google/uuid v1.6.0 — BSD-3-Clause License
+- go.etcd.io/bbolt v1.4.3 — MIT License
+- golang.org/x/sys v0.43.0 — BSD-3-Clause License
+- gopkg.in/yaml.v3 v3.0.1 — Apache License 2.0
+- github.com/go-text/typesetting v0.3.4 — Unlicense OR BSD-3-Clause
+- github.com/gogpu/gpucontext v0.19.0 — MIT License
+- github.com/gogpu/gputypes v0.5.0 — MIT License
+- golang.org/x/image v0.40.0 — BSD-3-Clause License
+- golang.org/x/text v0.37.0 — BSD-3-Clause License
+
+---
+
+8. Python Dependencies (packaged into backend)
+-----------------------------------------------
+The following Python packages are included in the application backend:
+
+- numpy — BSD-3-Clause License
+- Pillow — MIT-CMU License
+- opencv-python — Apache License 2.0
+- rapidocr-onnxruntime — Apache License 2.0
+- uiautomation — Apache License 2.0
+- pywin32 — PSF-2.0 License
+- comtypes — MIT License
+- fastapi — MIT License
+- uvicorn — BSD-3-Clause License
+- pydantic — MIT License
+- httpx — BSD-3-Clause License
+- python-multipart — Apache License 2.0
+- sqlalchemy — MIT License
+- PyJWT — MIT License
+- jieba — MIT License
+- PyPDF2 — BSD-3-Clause License
+- python-docx — MIT License
+
+---
+
+9. Electron & Chromium
+-----------------------
+The Electron framework and Chromium browser engine are included in the
+application. Their respective licenses are provided in:
+- LICENSE.electron.txt
+- LICENSES.chromium.html
+
+These files are automatically included in the application distribution.
+
+---
+
+10. Microsoft Visual C++ Redistributable
+-----------------------------------------
+vc_redist.x64.exe is distributed under the Microsoft Visual C++
+Redistributable license terms, which permit redistribution of the
+runtime components.
+
+---
+
+11. Electron npm Dependencies
+------------------------------
+The following npm packages are included in the Electron application:
+
+- bytenode v1.5.7 — MIT License
+- electron-updater v6.8.3 — MIT License
+- terser v5.47.1 — BSD-2-Clause License
+
+MIT License text:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+BSD-2-Clause License text (terser):
+
+Copyright (c) 2012-2018, Mihai Bazon <mihai.bazon@gmail.com>
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
