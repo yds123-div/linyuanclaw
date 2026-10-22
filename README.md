@@ -16,6 +16,17 @@
 
 完整步骤、环境版本要求、常见报错处理见 **[BUILD.md](BUILD.md)**。
 
+## ⚖️ 图标与名称
+
+本仓库**不包含作者的品牌图标**。`electron/assets/` 下的图标是构建时由
+`generate_icons.py` 生成的中性占位图（一个空心方框），仓库里没有任何品牌图片。
+
+要换成你自己的图标：把一张 256x256 以上的正方形 PNG 命名为 `icon_source.png`
+放进 `electron/assets/`，再运行 `python generate_icons.py`。
+
+代码采用 MIT 许可，但**名称「Lin渊Claw」及相关标识归作者保留，不在 MIT 授权范围内**。
+二次分发请使用你自己的名称和图标。
+
 ## 📋 功能特性
 
 - **AI 智能回复**：支持多种 AI 模型（通义千问、DeepSeek 等），自动识别聊天内容并生成回复

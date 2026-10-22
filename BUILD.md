@@ -101,6 +101,20 @@ npm run build
 
 ---
 
+## 4.4 图标
+
+仓库里不带品牌图标。`build_all.bat` 和 `start_dev.bat` 在发现
+`electron/assets/icon.ico` 不存在时，会自动跑 `generate_icons.py` 生成一个
+中性占位图（深色圆角方块 + 空心框），保证构建不中断。
+
+换成自己的图标：
+
+1. 准备一张 256x256 或更大的正方形 PNG
+2. 命名为 `icon_source.png` 放进 `electron/assets/`
+3. 运行 `python electron\assets\generate_icons.py`
+
+生成物（`icon.ico`、`icon.png`、`icon_<size>.png`）都在 `.gitignore` 里，不会进仓库。
+
 ## 5. 体积是怎么来的
 
 源码只有约 80 MB，装完 1 GB，差额全是运行时和第三方库：

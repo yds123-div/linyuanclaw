@@ -47,3 +47,9 @@ pythonvenv/
 venv/
 config/config_user_*.json
 # windinput 运行时二进制与数据需要入库，构建依赖它们
+
+# ============== 图标是构建产物，不入库 ==============
+electron/assets/icon.ico
+electron/assets/icon.png
+electron/assets/icon_*.png
+electron/assets/icon_source.png

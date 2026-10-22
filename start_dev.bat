@@ -95,6 +95,12 @@ for /d %%d in (
     if exist "%%~d" rd /s /q "%%~d" >nul 2>&1
 )
 
+:: ====== 生成占位图标（仓库不含品牌图标）======
+if not exist "%ELECTRON_DIR%\assets\icon.ico" (
+    echo [提示] 未找到图标，生成中性占位图...
+    "%VENV_PYTHON%" "%ELECTRON_DIR%\assets\generate_icons.py"
+)
+
 :: ====== 查找 Node.js ======
 set "NODE_EXE="
 set "NPM_CMD="

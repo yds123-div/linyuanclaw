@@ -56,6 +56,12 @@ if not exist "dist\check-driver.exe" (
 echo [OK] check-driver.exe built
 echo.
 
+:::: ========== 图标占位（仓库不含品牌图标） ==========
+if not exist "%ELECTRON_DIR%\assets\icon.ico" (
+    echo [INFO] Icon not found, generating placeholder...
+    "%PYTHON%" "%ELECTRON_DIR%\assets\generate_icons.py"
+)
+
 :::: ========== Step 3: Electron + NSIS ==========
 echo [3/3] electron-builder + NSIS...
 cd /d "%ELECTRON_DIR%"
