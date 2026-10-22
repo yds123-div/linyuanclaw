@@ -31,6 +31,13 @@ const { spawn, spawnSync, execSync } = require('child_process');
 const fs = require('fs');
 const crypto = require('crypto');
 
+// ====== 窗口图标 ======
+// 仓库带的是中性占位图，用户可自行替换；文件缺失时返回 undefined，交给 Electron 用默认图标
+const windowIcon = (() => {
+  const p = path.join(__dirname, 'assets', 'icon.png');
+  try { return fs.existsSync(p) ? p : undefined; } catch (_) { return undefined; }
+})();
+
 // ====== app.asar 完整性校验（防篡改） ======
 // 启动时最先执行：比对 app.asar 的 SHA-256 与 .lc_intg 文件中的记录
 // .lc_intg 存在于 asar 外部（resources/ 目录），篡改 asar 会导致哈希不匹配
@@ -904,7 +911,7 @@ tryConnect();
         webSecurity: true,
         sandbox: true
       },
-      icon: path.join(__dirname, 'assets', 'icon.png'),
+      icon: windowIcon,
     });
 
     mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(fallbackHTML)}`);
@@ -957,7 +964,7 @@ function createWindow() {
       sandbox: true,
       paintWhenHidden: true
     },
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    icon: windowIcon,
   });
 
   // ====== 强制窗口显示（3 层保险）======

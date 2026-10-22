@@ -49,7 +49,7 @@ config/config_user_*.json
 # windinput 运行时二进制与数据需要入库，构建依赖它们
 
 # ============== 图标是构建产物，不入库 ==============
-electron/assets/icon.ico
-electron/assets/icon.png
 electron/assets/icon_*.png
 electron/assets/icon_source.png
+# 说明：icon.ico / icon.png 是中性占位图，已入库保证开箱可构建
+# 放 icon_source.png 后重跑 generate_icons.py 即可换成自己的图标（不会被提交）
