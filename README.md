@@ -294,7 +294,7 @@ linyuanclaw/
 
 ## 商标与图标
 
-代码采用 MIT 许可，但 **MIT 只授权代码，不授权名称和图标**。
+代码采用 **AGPL-3.0** 许可，但 **该许可只授权代码，不授权名称和图标**。
 
 - **「Lin渊Claw」名称与图标为作者所有**，未经许可不得在衍生作品或商业产品中使用
 - 本仓库**不含作者的品牌图标**：`electron/assets/` 里的图标是中性占位图
@@ -312,10 +312,22 @@ linyuanclaw/
 
 ## 开源许可
 
-- 本项目客户端代码：MIT
+本项目采用 **[GNU Affero General Public License v3.0](LICENSE)（AGPL-3.0）**。
+
+这意味着：
+
+- ✅ 可以自由使用、修改、分发
+- ✅ 可以商用
+- ⚠️ **修改后分发必须同样以 AGPL-3.0 开源**
+- ⚠️ **即使只通过网络提供服务，也必须向使用者提供完整源码**
+
+也就是说，任何人基于本项目做出的衍生作品，都不能闭源。
+
+### 第三方组件
+
 - 五笔86码表：基于 [cof86](https://github.com/limaofu/cof86)（MIT）
 - 码表格式：参考 [wubi-lex](https://github.com/aardio/wubi-lex)（MIT）
 - 输入法：基于 [WindInput](https://github.com/huanfeng/WindInput)（MIT）
 - 键盘驱动：基于 [oblitum/Interception](https://github.com/oblitum/Interception)
 
-完整第三方清单见 [NOTICES](NOTICES)。
+这些第三方组件各自保留原许可，与 AGPL-3.0 兼容。完整清单见 [NOTICES](NOTICES)。

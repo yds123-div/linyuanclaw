@@ -4,7 +4,7 @@
   "description": "Lin渊Claw 智能助手 - 液态玻璃版",
   "main": "main-loader.js",
   "author": "linyuan-ai1",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win",
