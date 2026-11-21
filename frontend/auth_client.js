@@ -1661,7 +1661,7 @@
 
       '<p style="color:#a5b4fc;font-weight:600;margin-top:18px;font-size:14px;">十三、联系方式</p>' +
       '<p>如您对本协议或隐私保护有任何疑问、意见或权利请求，请联系开发者：</p>' +
-      '<p style="margin-top:4px;">联系方式：<span style="color:#818cf8;">linyuanclaw@163.com</span></p>';
+      '<p style="margin-top:4px;">联系方式：请通过项目仓库的 Issue 区反馈</p>';
 
     dialog.appendChild(header);
     dialog.appendChild(body);
