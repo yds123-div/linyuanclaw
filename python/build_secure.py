@@ -66,6 +66,9 @@ ALL_MODULES = [
     "api/routes_report.py",
     # API Token 校验中间件
     "api/auth_middleware.py",
+    # 手机遥控访问控制
+    "api/mobile_access.py",
+    "api/routes_mobile.py",
 ]
 
 

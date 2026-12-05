@@ -96,6 +96,9 @@
 
 **最快路径**：装好 Python 3.13 和 Node.js 20+，双击 `start_dev.bat`，它会自动建 venv、装依赖、启动。
 
+> 开发模式的前置条件、五笔/TSF、暗色模式、DPI/窗口适配和常见失败签名见 **[DEV.md](DEV.md)**。
+> 建议先跑 `python scripts\dev_doctor.py --check` 自检。
+
 **打安装包**：双击 `build_all.bat`，三步走完后产物在 `electron\dist\`。
 
 > ⚠️ 打字功能依赖 Interception 内核驱动，需要手动装一次并重启：
@@ -136,13 +139,50 @@
 
 ---
 
+## 手机遥控（可选）
+
+同一 WiFi 下，可以用手机浏览器查看运行状态、启停自动回复、人工接管和代发消息。
+
+**开启步骤**
+
+1. 电脑端打开「设置 → 手机遥控 → 打开手机遥控设置」
+2. 打开「局域网访问」，按提示重启程序
+3. 重启后页面会显示 `http://电脑IP:9527/mobile.html` 和 6 位配对码
+4. 手机连接同一 WiFi，用浏览器打开地址，输入配对码
+5. 浏览器菜单「添加到主屏幕」可创建快捷方式
+
+**手机端可以做什么**
+
+- 查看运行状态、今日收到/已回复/待回复、AI 是否就绪
+- 按微信窗口单独启停、切换当前窗口
+- 查看待接管/转人工记录和最近会话
+- 按需抓一张电脑当前窗口截图
+- 输入文字代发（走电脑上的打字管道，发送前校验当前会话）
+- 手动触发一次“检查新消息”
+- 修改常用配置：提示词、频率、群聊策略、违禁词开关等；模型 Key、窗口区域、DPI 等危险项只能在电脑改
+
+**前提与限制**
+
+- 电脑必须保持解锁、程序保持运行；锁屏或睡眠期间自动回复会停摆
+- 仅限同一局域网，不做内网穿透
+- 页面使用 HTTP 明文传输，只在自己的 WiFi 下开启；Windows 防火墙需要允许专用网络访问
+- 手机页面完全关闭后收不到后台推送；HTTP 下 Android 浏览器通常也不提供系统通知，页面打开时有横幅和提示音
+- 手机端只用配对码接入，不复用激活码授权；如需对外分发请自行补授权校验
+- 打包版默认开机自启，可在配置中设 `auto_launch: false` 关闭；后端异常退出会自动拉起（最多连续 5 次）
+
+---
+
 ## 目录结构
 
 ```
 linyuanclaw/
 ├── start_dev.bat             开发模式启动（自动装依赖）
 ├── build_all.bat             一键打包
+├── DEV.md                    开发模式指南（前置条件/排障）
+├── AGENTS.md                 agent 导航指针
 ├── BUILD.md                  构建文档
+├── scripts/                  开发自检 / 启动 / 状态脚本
+├── tests/                    pytest 回归测试
 ├── TRADEMARK.md              商标与品牌使用说明
 ├── NOTICES                   第三方组件许可
 ├── config/                   默认配置
@@ -159,7 +199,12 @@ linyuanclaw/
 │   ├── assets/               图标（中性占位图，可替换）
 │   └── package.json          electron-builder 配置
 ├── frontend/                 界面
-│   ├── index.html            单页应用
+│   ├── index.html            桌面端单页应用
+│   ├── mobile.html           手机遥控页面
+│   ├── pair.html             手机配对/设备管理页（仅本机）
+│   ├── manifest.webmanifest  手机页 PWA 清单
+│   ├── sw.js                 手机页 Service Worker
+│   ├── assets/               图标（含手机页图标）
 │   ├── i18n_strings.js       四语言文案
 │   └── auth_client.js        授权客户端
 ├── python/                   Python 后端
@@ -167,7 +212,7 @@ linyuanclaw/
 │   ├── build_secure.py       Cython + PyInstaller 构建脚本
 │   ├── requirements.txt      运行时依赖
 │   ├── requirements-build.txt 构建期依赖
-│   ├── api/                  路由（core / platform / preview / features / report / memory）
+│   ├── api/                  路由（core / platform / preview / features / report / memory / mobile）
 │   ├── ai/                   视觉分析、回复生成、记忆、知识库、模式、人工接管
 │   ├── detection/            红点、气泡、消息监控、限流、调试录制
 │   ├── rpa/                  键鼠执行、五笔编码、WindInput RPC、驱动检测

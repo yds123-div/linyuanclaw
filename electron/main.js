@@ -120,8 +120,80 @@ let pythonPid = null;
 let windInputProcess = null;  // WindInput 清风五笔输入法进程
 let isDev = !app.isPackaged;
 let _shutdownDone = false;  // 防止关闭流程重复执行清理
+let _isQuitting = false;    // 用户主动退出：不再自动拉起后端
 let _sharedSecret = null;  // 运行时签名密钥（后端启动后获取，注入前端用于 HMAC 签名）
 let activeCountdownWin = null;  // 倒计时安装窗口引用
+
+// 后端崩溃自动拉起的退避状态
+const _backendRestart = { attempts: 0, timer: null, lastStartAt: 0 };
+
+// ====== 开机自启 ======
+function getPythonConfigPath() {
+  if (isDev) return path.join(__dirname, '..', 'config', 'config.json');
+  const appData = process.env.APPDATA || path.join(app.getPath('home'), 'AppData', 'Roaming');
+  return path.join(appData, 'LinYuanClaw', 'config', 'config.json');
+}
+
+function readAutoLaunchEnabled() {
+  try {
+    const cfg = JSON.parse(fs.readFileSync(getPythonConfigPath(), 'utf8'));
+    return cfg.auto_launch !== false;
+  } catch (_) {
+    return true;
+  }
+}
+
+function applyAutoLaunch() {
+  if (isDev) return;  // 开发模式不写系统启动项
+  try {
+    const enabled = readAutoLaunchEnabled();
+    app.setLoginItemSettings({ openAtLogin: enabled });
+    writeLog(`[AutoLaunch] openAtLogin=${enabled}`);
+  } catch (e) {
+    writeLog(`[AutoLaunch] failed: ${e.message}`);
+  }
+}
+
+// ====== 后端崩溃自动拉起 ======
+function scheduleBackendRestart(reason) {
+  if (_shutdownDone || _isQuitting) return;
+  if (_backendRestart.timer) return;
+  if (Date.now() - _backendRestart.lastStartAt > 60000) {
+    _backendRestart.attempts = 0;
+  }
+  if (_backendRestart.attempts >= 5) {
+    writeLog('[Backend] 重启次数已达上限，停止自动拉起');
+    return;
+  }
+  const delay = Math.min(2000 * Math.pow(2, _backendRestart.attempts), 30000);
+  _backendRestart.attempts += 1;
+  writeLog(`[Backend] 已退出（${reason}），${delay}ms 后重启（第 ${_backendRestart.attempts}/5 次）`);
+  _backendRestart.timer = setTimeout(() => {
+    _backendRestart.timer = null;
+    if (_shutdownDone || _isQuitting) return;
+    _backendRestart.lastStartAt = Date.now();
+    startPythonBackend().then(() => {
+      writeLog('[Backend] 重启成功');
+      onBackendRestarted();
+    }).catch((err) => {
+      writeLog(`[Backend] 重启失败: ${err.message}`);
+      scheduleBackendRestart('spawn-failed');
+    });
+  }, delay);
+}
+
+function onBackendRestarted() {
+  CONFIG.backendPort = readActualPort();
+  _sharedSecret = null;  // 新进程会生成新的签名密钥
+  setTimeout(() => {
+    try { fetchSharedSecret(); } catch (_) {}
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const url = `http://${CONFIG.backendHost}:${CONFIG.backendPort}`;
+      writeLog(`[Backend] 重新加载界面: ${url}`);
+      mainWindow.loadURL(url);
+    }
+  }, 800);
+}
 
 // 强制终止进程树（同步，确保杀干净）
 function killProcessTree(pid) {
@@ -746,6 +818,7 @@ async function startPythonBackend() {
       });
       pythonProcess.stdin.end();
       pythonPid = pythonProcess.pid;
+      _backendRestart.lastStartAt = Date.now();
       writeLog(`Python spawned, pid=${pythonPid}, took ${Date.now() - _spawnStart}ms`);
 
       let _resolved = false;
@@ -776,6 +849,7 @@ async function startPythonBackend() {
 
       pythonProcess.on('error', (err) => {
         writeLog(`Python spawn ERROR: ${err.message}`);
+        scheduleBackendRestart('spawn-error');
         reject(err);
       });
 
@@ -783,6 +857,7 @@ async function startPythonBackend() {
         writeLog(`Python process exited, code=${code}`);
         pythonProcess = null;
         pythonPid = null;
+        scheduleBackendRestart(`code=${code}`);
       });
 
       // 超时检测
@@ -1270,6 +1345,7 @@ ipcMain.handle('set-window-bg-color', (_event, color) => {
 
 ipcMain.handle('close-window', async () => {
   // ====== 优雅关闭流程（只执行一次） ======
+  _isQuitting = true;
   if (_shutdownDone) {
     mainWindow?.close();
     return;
@@ -1825,7 +1901,7 @@ const REGIONS = [
   {key:'chat_area', icon:'💬', name:'聊天内容区', desc:'消息气泡显示的区域', required:true, type:'rect'},
   {key:'input_box', icon:'⌨️', name:'输入框', desc:'输入回复文字的框', required:true, type:'rect'},
   {key:'icon_bar', icon:'📱', name:'图标栏', desc:'左侧导航图标列', required:false, type:'rect'},
-  {key:'chat_button', icon:'🗨️', name:'聊天按钮', desc:'左侧"聊天"导航按钮', required:false, type:'rect'},
+  {key:'chat_button', icon:'🗨️', name:'聊天按钮', desc:'左侧"消息"导航按钮（网页平台用于全局未读提示）', required:false, type:'rect'},
   {key:'three_dots', icon:'⋯', name:'三个点按钮', desc:'右上角菜单按钮', required:false, type:'rect'},
   {key:'avatar_button', icon:'👤', name:'头像按钮', desc:'右上角头像/添加按钮', required:false, type:'rect'},
   // ====== OpenCV 高级区域（可选，不框选时用默认值）======
@@ -1834,7 +1910,7 @@ const REGIONS = [
   {key:'bubble_right_line', icon:'▶', name:'右线位置', desc:'气泡右分界线（判断自己消息），画一条竖线即可', required:false, advanced:true, type:'line'},
   {key:'ocr_name_bar', icon:'🏷️', name:'OCR名称栏', desc:'顶部联系人名称/群名显示区域', required:false, advanced:true, type:'rect'},
   {key:'contact_id_screenshot', icon:'🆔', name:'微信号识别区域', desc:'点击三个点后弹出资料页的截图范围', required:false, advanced:true, type:'rect'},
-  {key:'red_dot_sidebar', icon:'🔴', name:'红点检测范围', desc:'联系人列表中红点出现的X范围', required:false, advanced:true, type:'rect'},
+  {key:'red_dot_sidebar', icon:'🔴', name:'红点检测范围', desc:'未读角标出现的X范围；网页平台建议框选会话列表右侧的角标条带', required:false, advanced:true, type:'rect'},
 ];
 let _phase = 'lock'; // 'lock'=点击锁定窗口, 'pick'=框选各区域
 let _lockedWin = null;
@@ -1946,6 +2022,7 @@ function requestOpencvPreview(){
       // 先临时保存框选结果到后端（只设 regions，不碰窗口标识和 DPI 缓存）
       await ipcRenderer.invoke('preview-save-regions', {
         regions: out,
+        base_size: {w: wr.right - wr.left, h: wr.bottom - wr.top},
         enabled: true,
         regions_only: true
       });
@@ -2719,6 +2796,9 @@ function saveCachedFrontend(html) {
 app.whenReady().then(async () => {
   writeLog('app.whenReady() resolved');
 
+  // 开机自启（仅打包版；config.auto_launch=false 可关闭）
+  applyAutoLaunch();
+
   // 先创建窗口（让用户尽快看到界面）
   writeLog('Creating window...');
   createWindow();
@@ -2974,6 +3054,11 @@ app.on('window-all-closed', () => {
 // 退出前清理（仅作为兜底，close-window 已处理过则跳过）
 app.on('before-quit', () => {
   console.log('正在停止所有后台服务...');
+  _isQuitting = true;
+  if (_backendRestart.timer) {
+    clearTimeout(_backendRestart.timer);
+    _backendRestart.timer = null;
+  }
   globalShortcut.unregisterAll();
   if (!_shutdownDone) {
     killPortProcess(CONFIG.backendPort);

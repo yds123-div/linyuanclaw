@@ -298,6 +298,104 @@ COMBINED_VISION_PROMPT = """识别聊天气泡竖条图，每行有标签：
 """
 
 
+RAW_CHAT_VISION_PROMPT = """你是聊天消息识别助手。输入是一张聊天窗口的原始截图（可能包含顶部会话名、聊天区、底部输入框）。
+
+【识别任务】
+1. 从顶部识别当前会话名/联系人昵称，填入 contact_name。
+2. 只识别真正的聊天消息气泡：
+   - 靠右对齐的气泡 = self（自己发的）
+   - 靠左对齐的气泡 = other（对方发的）
+3. 以下内容不是聊天消息，必须忽略：
+   - 匹配度、星座、标签、共同点等资料卡/系统卡片
+   - 时间戳、日期分隔线、系统通知、"谁看过我"、礼物/活动横幅
+   - 左侧导航、会话列表、底部输入框和发送按钮
+4. 图片/表情包尽量描述画面和里面的文字，格式如 "[表情包: 柴犬点头+文字好的]"[图片: 海边日落]；看不清填 "[无法识别]"。
+5. 严禁编造截图中不存在的消息或昵称。
+6. 保持消息从上到下的时间顺序。
+
+【关键判断】
+- 如果聊天区只有资料卡/系统卡片，没有任何对方或自己的真实消息气泡，必须返回 has_message=false、messages=[]。
+- 如果只有自己的消息、没有对方消息，has_message 仍为 true，但 messages 里只有 self。
+
+严格输出 JSON，不要 markdown 包裹：
+{"has_message": true/false, "contact_name": "会话名或空字符串", "messages": [{"role": "other", "content": "..."}, {"role": "self", "content": "..."}]}
+"""
+
+
+def recognize_raw_chat(
+    api_key: str,
+    image_bgr: np.ndarray,
+    model: Optional[str] = None,
+    base_url: Optional[str] = None,
+    max_tokens: int = 1500,
+) -> Dict[str, Any]:
+    """用视觉 AI 直接识别原始聊天区截图（网页平台）。
+
+    与 recognize_chat_by_vision 的区别：不依赖 OpenCV 气泡切分，
+    直接把整张聊天区截图交给模型，并显式要求忽略资料卡/系统通知。
+
+    Returns:
+        {"has_message": bool, "contact_name": str, "messages": [...]}
+    """
+    if not api_key or image_bgr is None:
+        return {"has_message": False, "contact_name": "", "messages": []}
+
+    logger.info("===== recognize_raw_chat 开始 ===== 图片尺寸: %dx%d",
+                image_bgr.shape[1], image_bgr.shape[0])
+
+    try:
+        content_text = _call_openai_compatible(
+            base_url or DEFAULT_VISION_BASE_URL,
+            api_key,
+            model or 'qwen-vl-plus',
+            RAW_CHAT_VISION_PROMPT,
+            image_bgr,
+            max_tokens=max_tokens,
+        )
+        logger.info("视觉AI原始返回: %s", content_text[:500])
+
+        parsed = _extract_json_obj(content_text)
+        contact_name = str(parsed.get("contact_name", "") or "").strip()
+
+        # 资料卡内容的兜底过滤：模型偶尔会把「匹配度/星座/共同点」当成消息
+        _card_markers = ("匹配度", "引力签", "Ta的星座", "你们的共同点", "查看主页")
+
+        messages = parsed.get("messages") or []
+        cleaned = []
+        for msg in messages:
+            role = str(msg.get("role", "other")).strip().lower()
+            if role not in ("self", "other"):
+                role = "other"
+            msg_text = str(msg.get("content", "")).strip()
+            if not msg_text:
+                continue
+            if sum(1 for marker in _card_markers if marker in msg_text) >= 2:
+                logger.info("忽略疑似资料卡内容: %s", msg_text[:60])
+                continue
+            entry: Dict[str, Any] = {"role": role, "content": msg_text}
+            sender = str(msg.get("sender", "")).strip()
+            if sender:
+                entry["sender"] = sender
+            cleaned.append(entry)
+
+        has_message = bool(parsed.get("has_message", bool(cleaned)))
+        if not cleaned:
+            has_message = False
+
+        logger.info("原始截图识别完成: has_message=%s, contact_name='%s', %d 条消息",
+                    has_message, contact_name, len(cleaned))
+        return {
+            "has_message": has_message,
+            "contact_name": contact_name,
+            "messages": cleaned,
+        }
+
+    except Exception as e:
+        import traceback as _tb
+        logger.error("原始截图识别失败: %s\n%s", e, _tb.format_exc())
+        return {"has_message": False, "contact_name": "", "messages": []}
+
+
 def recognize_chat_by_vision(
     api_key: str,
     strip_image: np.ndarray,
@@ -472,12 +570,29 @@ def recognize_chat_combined(
 
 
 
-def capture_chat_image(window_helper):
+def capture_chat_image(window_helper, prefer_background=False):
+    """截取聊天区。
+
+    Args:
+        prefer_background: True 时优先用 PrintWindow 抓窗口，避免被其他窗口遮挡；
+                           失败会自动回退前台截图。
+    """
     import numpy as np
-    import os as _os
     rect = window_helper.get_chat_area_rect()
     if not rect:
         return None
+
+    if prefer_background:
+        try:
+            from utils import window_capture
+            hwnd = window_helper.find_im_window()
+            res = window_capture.capture_rect(hwnd, rect, prefer_background=True)
+            if res.get("image") is not None:
+                return res["image"]
+            logger.warning("后台抓取聊天区失败(%s)，回退前台截图", res.get("reason", ""))
+        except Exception as e:
+            logger.warning("后台抓取聊天区异常: %s", e)
+
     try:
         pil_img = ImageGrab.grab(bbox=rect)
         img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)

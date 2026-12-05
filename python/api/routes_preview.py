@@ -378,8 +378,9 @@ def _execute_dry_run_step(step_key, G):
                 try:
                     from detection.red_dot_detector import RedDotDetector
                     sidebar_range = G.window_helper.get_red_dot_sidebar_range()
+                    dpi_scale = G.window_helper.get_dpi_scale()
                     detector = RedDotDetector(contact_rect)
-                    dots = detector.detect(contact_rect, sidebar_range=sidebar_range)
+                    dots = detector.detect(contact_rect, sidebar_range=sidebar_range, dpi_scale=dpi_scale)
                     detail += f" 检测到 {len(dots)} 个红点"
                 except Exception as e:
                     detail += f" 检测异常: {e}"

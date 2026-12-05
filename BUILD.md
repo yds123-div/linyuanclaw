@@ -6,6 +6,9 @@
 **一句话版本**：装好 **Python 3.13** 和 **Node.js 20+**，双击 `start_dev.bat` 就能跑；
 想打成安装包，再双击 `build_all.bat`。下面是每一步在干什么，以及会踩的坑。
 
+> 开发模式（而非安装包）的运行、五笔/TSF、暗色模式、DPI/窗口适配和常见失败签名
+> 见 **[DEV.md](DEV.md)**。开始前建议先跑 `python scripts\dev_doctor.py --check`。
+
 ---
 
 ## 1. 环境要求
@@ -148,9 +151,12 @@ npm run build
 
 ## 7. 常见问题
 
-### `pip install interception==0.6.0` 失败
+### `pip install interception-python==1.13.6` 失败
 
-这个包在部分 Python 版本上没有预编译轮子。先确认 Python 是 3.13.x：
+项目用的是 **`interception-python`**（提供 `key_down/key_up/beziercurve`）。
+PyPI 上另一个同名的 `interception` 是 cffi bindings，API 不兼容，**不要装**。
+
+先确认 Python 是 3.13.x：
 
 ```bat
 python --version
@@ -160,7 +166,7 @@ python --version
 
 ```bat
 python -m pip install --upgrade pip
-python -m pip install interception==0.6.0
+python -m pip install interception-python==1.13.6
 ```
 
 ### 程序起来了但打不出字

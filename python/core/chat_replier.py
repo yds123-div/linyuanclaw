@@ -257,6 +257,41 @@ def process_message():
             messages = result.get("messages") or []
             is_group = result.get("is_group", False)
             group_member_count = result.get("group_member_count", 0) or 0
+            G.current_unread_contact = contact_name
+
+            _platform_cfg = (c.get("platforms", {}) or {}).get(
+                c.get("active_platform", ""), {}) or {}
+            _is_web = (
+                (_platform_cfg.get("message_recognition", {}) or {}).get("method") == "raw_vision"
+                or (_platform_cfg.get("message_detection", {}) or {}).get("method") == "unread_poll"
+            )
+            _cooldown = None
+            _unread_key = ""
+            if _is_web:
+                from core.conversation_cooldown import get_cooldown
+                _cooldown = get_cooldown()
+                _unread_key = G.current_unread_key or contact_name
+                _other_msgs = [m for m in messages if m.get("role") == "other"]
+                _has_message = bool(result.get("has_message", bool(messages)))
+
+                # 没有对方文本消息 / 最新一条不是对方消息 → 不回复，累计冷却计数
+                if not _has_message or not _other_msgs or messages[-1].get("role") != "other":
+                    G.logger.info("网页会话「%s」没有新的对方文本消息，跳过并计数", contact_name)
+                    _cooldown.record_no_new(_unread_key)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
+
+                # 记忆里已经回复过同样的消息 → 不重复回复，累计冷却计数
+                if c.get("enable_memory", True):
+                    _unreplied = find_unreplied_messages(
+                        contact_name, _other_msgs, is_group=False)
+                    if not _unreplied:
+                        G.logger.info("网页会话「%s」没有未回复的新消息，跳过并计数", contact_name)
+                        _cooldown.record_no_new(_unread_key)
+                        check_mode = False
+                        stay_on_current = False
+                        continue
 
             # 群聊开关检查
             if is_group and not c.get("enable_group_reply", True):
@@ -470,6 +505,10 @@ def process_message():
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
                 reply_ok = False
+
+            if _is_web and _cooldown is not None and reply_ok:
+                _cooldown.record_replied(_unread_key)
+
             handled_any = True
             total_replies += 1
 
@@ -568,7 +607,8 @@ def process_message():
             else:
                 hwnd2 = G.window_helper.find_im_window()
                 contact_rect2 = G.window_helper.get_contact_list_rect(hwnd2) if hwnd2 else None
-                if contact_rect2 and G.red_dot_detector.detect(contact_rect2):
+                _dpi2 = G.window_helper.get_dpi_scale(hwnd2) if hwnd2 else 1.0
+                if contact_rect2 and G.red_dot_detector.detect(contact_rect2, dpi_scale=_dpi2):
                     G.logger.info("兜底检测：联系栏仍有红点，继续处理下一个联系人")
                     continue
                 chat_btn = G.window_helper.get_chat_button_rect(hwnd2) if hwnd2 else None
@@ -592,7 +632,8 @@ def process_message():
                 time.sleep(random.uniform(0.5, 0.8))
                 hwnd3 = G.window_helper.find_im_window()
                 contact_rect3 = G.window_helper.get_contact_list_rect(hwnd3) if hwnd3 else None
-                if contact_rect3 and G.red_dot_detector.detect(contact_rect3):
+                _dpi3 = G.window_helper.get_dpi_scale(hwnd3) if hwnd3 else 1.0
+                if contact_rect3 and G.red_dot_detector.detect(contact_rect3, dpi_scale=_dpi3):
                     G.logger.info("兜底复检：联系栏发现红点，继续处理下一个联系人")
                     continue
                 chat_btn3 = G.window_helper.get_chat_button_rect(hwnd3) if hwnd3 else None

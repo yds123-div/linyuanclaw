@@ -9,7 +9,7 @@ echo.
 set "ROOT_DIR=%~dp0"
 set "ELECTRON_DIR=%ROOT_DIR%electron"
 set "PYTHON_DIR=%ROOT_DIR%python"
-set "VENV_DIR=%PYTHON_DIR%venv"
+set "VENV_DIR=%PYTHON_DIR%\venv"
 set "VENV_PYTHON=%VENV_DIR%\Scripts\python.exe"
 
 :: ====== 查找 Python（需要 3.13，因为 .pyd 是 cp313 编译的）======

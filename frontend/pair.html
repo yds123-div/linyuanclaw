@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>手机遥控设置 - Lin渊Claw</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: rgba(255,255,255,0.045);
+    --line: rgba(255,255,255,0.09);
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --accent: #818cf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: radial-gradient(circle at 20% 0%, rgba(99,102,241,.16), transparent 45%), var(--bg);
+    color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 28px 16px 48px;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0; font-weight: 700; }
+  h1 span { color: var(--accent); }
+  a.back { color: var(--muted); text-decoration: none; font-size: 13px; }
+  a.back:hover { color: var(--text); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 20px; margin-bottom: 16px; backdrop-filter: blur(16px); }
+  .card h2 { font-size: 15px; margin: 0 0 6px; font-weight: 600; }
+  .sub { color: var(--muted); font-size: 12.5px; line-height: 1.7; margin: 0; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; }
+  .switch { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; background: rgba(255,255,255,.14); border-radius: 99px; cursor: pointer; transition: .2s; }
+  .slider::after { content: ""; position: absolute; width: 20px; height: 20px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + .slider { background: var(--accent); }
+  .switch input:checked + .slider::after { transform: translateX(20px); }
+  .status { font-size: 13px; }
+  .status.on { color: var(--ok); }
+  .status.off { color: var(--muted); }
+  .notice { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.6; display: none; }
+  .notice.show { display: block; }
+  .notice.warn { background: rgba(251,191,36,.1); border: 1px solid rgba(251,191,36,.25); color: #fde68a; }
+  .notice.err { background: rgba(248,113,113,.1); border: 1px solid rgba(248,113,113,.25); color: #fecaca; }
+  .addr-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .addr { display: flex; align-items: center; gap: 8px; padding: 9px 12px; background: rgba(255,255,255,.04); border: 1px solid var(--line); border-radius: 10px; }
+  .addr code { flex: 1; font-size: 13px; color: #c7d2fe; overflow-wrap: anywhere; }
+  .btn { border: 1px solid rgba(129,140,248,.35); background: rgba(129,140,248,.12); color: #c7d2fe; border-radius: 9px; padding: 7px 12px; font-size: 12.5px; cursor: pointer; transition: .15s; white-space: nowrap; }
+  .btn:hover { background: rgba(129,140,248,.22); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.danger { border-color: rgba(248,113,113,.3); background: rgba(248,113,113,.1); color: #fecaca; }
+  .code-box { margin-top: 16px; text-align: center; padding: 18px; border-radius: 14px; background: rgba(99,102,241,.08); border: 1px solid rgba(99,102,241,.22); }
+  .code { font-family: ui-monospace, Consolas, monospace; font-size: 40px; font-weight: 700; letter-spacing: 10px; color: #e0e7ff; padding-left: 10px; }
+  .countdown { margin-top: 6px; color: var(--muted); font-size: 12px; }
+  .steps { margin: 14px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.9; }
+  .devices { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .device { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255,255,255,.03); }
+  .device .meta { flex: 1; min-width: 0; }
+  .device .name { font-size: 13px; }
+  .device .info { font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+  .empty { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+  .lock { text-align: center; padding: 40px 16px; color: var(--muted); line-height: 1.8; }
+  #main { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>📱 手机<span>遥控</span>设置</h1>
+    <a class="back" href="/">← 返回主界面</a>
+  </div>
+
+  <div id="lock" class="card lock">
+    这个页面需要在<b>电脑上</b>打开。<br>
+    手机请访问 <code>http://电脑IP:9527/mobile.html</code>。
+  </div>
+
+  <div id="main">
+    <div class="card">
+      <h2>局域网访问</h2>
+      <p class="sub">开启后，同一 WiFi 下的手机可以查看运行状态、人工接管和代发消息。修改后需要重启程序才会生效。</p>
+      <div class="row">
+        <label class="switch">
+          <input type="checkbox" id="lanToggle" onchange="onToggle(this.checked)">
+          <span class="slider"></span>
+        </label>
+        <span id="accessStatus" class="status off">未开启</span>
+        <span id="restartNote" class="status" style="color:var(--warn);display:none;">· 重启程序后生效</span>
+      </div>
+      <div id="errBox" class="notice err"></div>
+    </div>
+
+    <div id="pairCard" class="card" style="display:none;">
+      <h2>配对码</h2>
+      <p class="sub">手机上打开下面的地址，输入 6 位配对码即可绑定。配对码 10 分钟内有效，用一次就失效。</p>
+      <div id="addrList" class="addr-list"></div>
+      <div class="code-box">
+        <div id="pairCode" class="code">------</div>
+        <div id="countdown" class="countdown">--</div>
+      </div>
+      <div class="row" style="justify-content:center;">
+        <button class="btn" onclick="rotateCode()">重新生成配对码</button>
+      </div>
+      <ol class="steps">
+        <li>手机连接和电脑相同的 WiFi</li>
+        <li>用手机浏览器打开上面的地址</li>
+        <li>输入配对码，给设备起个名字，点“配对”</li>
+        <li>配对成功后“添加到主屏幕”，以后点图标直接打开</li>
+      </ol>
+      <p class="sub" style="margin-top:10px;">
+        手机打不开地址时，检查 Windows 防火墙是否允许本程序（或 Python）在“专用网络”上通信；
+        公共网络配置下 Windows 默认会拦截。
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>已绑定设备</h2>
+      <p class="sub">撤销后，该手机需要重新配对。</p>
+      <div id="devices" class="devices"></div>
+      <div id="noDevices" class="empty">暂无已绑定设备</div>
+    </div>
+
+    <div class="card">
+      <h2>安全提示</h2>
+      <p class="sub">
+        手机页面使用明文 HTTP，仅在家庭或自己的办公室 WiFi 下使用，不要在公共 WiFi 上开启。<br>
+        电脑需要保持解锁、程序保持运行；锁屏或睡眠期间自动回复会停摆。<br>
+        页面完全关闭后收不到系统推送，这是当前方案的已知限制。
+      </p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var token = '';
+  var expiresAt = 0;
+  var timer = null;
+  var info = null;
+
+  function isLocalHost() {
+    var h = location.hostname;
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '[::1]';
+  }
+
+  async function ensureToken() {
+    if (token) return;
+    try {
+      var r = await fetch('/api/auth/token', { cache: 'no-store' });
+      var d = await r.json();
+      token = (d && d.token) || '';
+    } catch (e) { /* 开发模式下不需要 */ }
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    await ensureToken();
+    var headers = { 'Content-Type': 'application/json' };
+    Object.keys(opts.headers || {}).forEach(function (k) { headers[k] = opts.headers[k]; });
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    var res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: headers,
+      body: opts.body,
+      cache: 'no-store'
+    });
+    var data = {};
+    try { data = await res.json(); } catch (e) {}
+    if (!res.ok) {
+      throw new Error((data && (data.detail || data.error)) || ('请求失败 HTTP ' + res.status));
+    }
+    return data;
+  }
+
+  function el(id) { return document.getElementById(id); }
+
+  function showError(msg) {
+    var box = el('errBox');
+    if (!msg) { box.className = 'notice err'; box.textContent = ''; return; }
+    box.className = 'notice err show';
+    box.textContent = msg;
+  }
+
+  function copyText(text, btn) {
+    function done() {
+      var old = btn.textContent;
+      btn.textContent = '已复制';
+      setTimeout(function () { btn.textContent = old; }, 1200);
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { window.prompt('手动复制：', text); });
+    } else {
+      window.prompt('手动复制：', text);
+    }
+  }
+
+  function renderAddresses(urls) {
+    var box = el('addrList');
+    box.innerHTML = '';
+    if (!urls || !urls.length) {
+      box.innerHTML = '<div class="empty">没有检测到局域网地址，请确认电脑已连接 WiFi 或网线。</div>';
+      return;
+    }
+    urls.forEach(function (url) {
+      var row = document.createElement('div');
+      row.className = 'addr';
+      var code = document.createElement('code');
+      code.textContent = url;
+      var btn = document.createElement('button');
+      btn.className = 'btn';
+      btn.textContent = '复制';
+      btn.onclick = function () { copyText(url, btn); };
+      row.appendChild(code);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+
+  function renderInfo(data) {
+    info = data;
+    el('pairCode').textContent = data.code || '------';
+    expiresAt = Date.now() + Math.max(0, data.expires_in || 0) * 1000;
+    renderAddresses(data.urls || []);
+    tick();
+    if (timer) clearInterval(timer);
+    timer = setInterval(tick, 1000);
+  }
+
+  function tick() {
+    var left = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+    var m = Math.floor(left / 60);
+    var s = left % 60;
+    el('countdown').textContent = left > 0
+      ? ('剩余 ' + m + ' 分 ' + (s < 10 ? '0' : '') + s + ' 秒')
+      : '已过期，正在刷新…';
+    if (left <= 0) {
+      clearInterval(timer);
+      timer = null;
+      loadPairing();
+    }
+  }
+
+  function renderDevices(devices) {
+    var box = el('devices');
+    box.innerHTML = '';
+    var list = devices || [];
+    el('noDevices').style.display = list.length ? 'none' : 'block';
+    list.forEach(function (d) {
+      var row = document.createElement('div');
+      row.className = 'device';
+      var meta = document.createElement('div');
+      meta.className = 'meta';
+      var name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = d.name || '手机';
+      var infoEl = document.createElement('div');
+      infoEl.className = 'info';
+      infoEl.textContent = '绑定于 ' + (d.created || '-') + (d.last_ip ? ' · ' + d.last_ip : '');
+      meta.appendChild(name);
+      meta.appendChild(infoEl);
+      var btn = document.createElement('button');
+      btn.className = 'btn danger';
+      btn.textContent = '撤销';
+      btn.onclick = async function () {
+        if (!confirm('确定撤销「' + (d.name || '手机') + '」吗？')) return;
+        try {
+          var r = await api('/api/mobile/devices/' + encodeURIComponent(d.id), { method: 'DELETE' });
+          renderDevices(r.devices || []);
+        } catch (e) { showError(e.message); }
+      };
+      row.appendChild(meta);
+      row.appendChild(btn);
+      box.appendChild(row);
+    });
+  }
+
+  async function loadPairing() {
+    try {
+      var data = await api('/api/mobile/pairing-info');
+      renderInfo(data);
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  async function loadAccess() {
+    try {
+      var a = await api('/api/mobile/access');
+      el('lanToggle').checked = !!a.enabled;
+      var st = el('accessStatus');
+      st.textContent = a.enabled ? '已开启' : '未开启';
+      st.className = 'status ' + (a.enabled ? 'on' : 'off');
+      el('restartNote').style.display = a.restart_required ? 'inline' : 'none';
+      el('pairCard').style.display = a.enabled ? 'block' : 'none';
+      if (a.enabled) await loadPairing();
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  window.onToggle = async function (enabled) {
+    showError('');
+    try {
+      var r = await api('/api/mobile/access', {
+        method: 'PUT',
+        body: JSON.stringify({ enabled: !!enabled })
+      });
+      el('restartNote').style.display = r.restart_required ? 'inline' : 'none';
+      await loadAccess();
+    } catch (e) {
+      showError(e.message);
+      el('lanToggle').checked = !enabled;
+    }
+  };
+
+  window.rotateCode = async function () {
+    showError('');
+    try {
+      var r = await api('/api/mobile/pairing-code/rotate', { method: 'POST' });
+      if (info) {
+        info.code = r.code;
+        info.expires_in = r.expires_in;
+      }
+      renderInfo(info || r);
+    } catch (e) { showError(e.message); }
+  };
+
+  async function loadDevices() {
+    try {
+      var d = await api('/api/mobile/devices');
+      renderDevices(d.devices || []);
+    } catch (e) {
+      showError(e.message);
+    }
+  }
+
+  async function init() {
+    if (!isLocalHost()) {
+      el('lock').style.display = 'block';
+      return;
+    }
+    el('lock').style.display = 'none';
+    el('main').style.display = 'block';
+    await loadAccess();
+    await loadDevices();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>

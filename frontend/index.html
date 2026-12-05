@@ -1615,6 +1615,23 @@ input[type="range"]::-moz-range-thumb{
           </section>
           <section class="view" id="view-settings">
             <div class="scroll-view stack">
+              <!-- 手机遥控 -->
+              <div class="glass-card liquid-glass">
+                <div class="lg-backdrop"></div><div class="lg-inner-border"></div><div class="lg-outer-border"></div><div class="lg-specular"></div>
+                <div class="lg-content" style="padding:0;">
+                  <div class="collapsible-header" onclick="toggleSection(this)">
+                    <span class="ch-icon">📱</span>
+                    <div><div class="ch-title">手机遥控</div><div class="ch-sub">同一 WiFi 下用手机查看状态、人工接管和代发消息</div></div>
+                    <span class="ch-arrow">▾</span>
+                  </div>
+                  <div class="collapsible-body">
+                    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:6px 0;">
+                      <span style="font-size:13px;color:var(--text-secondary);">配对码、访问地址和设备管理在独立页面中查看。修改开关后需要重启程序生效。</span>
+                      <button class="glass-btn" onclick="location.href='/pair.html'">打开手机遥控设置</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <!-- 模型与提示词 -->
               <div class="glass-card liquid-glass">
                 <div class="lg-backdrop"></div><div class="lg-inner-border"></div><div class="lg-outer-border"></div><div class="lg-specular"></div>
@@ -5039,6 +5056,10 @@ async function saveCustomRegions(payload){
     var winRect = winInfo.rect;
     if(!winRect){ showToast('无法获取窗口位置','error'); return; }
     var winLeft = winRect.left, winTop = winRect.top;
+    var baseSize = {
+      w: (winRect.right - winRect.left) || 0,
+      h: (winRect.bottom - winRect.top) || 0
+    };
 
     // 转换为窗口相对坐标
     var relativeRegions={};
@@ -5058,6 +5079,7 @@ async function saveCustomRegions(payload){
       regions: relativeRegions,
       window_class: winInfo.className || '',
       window_title: winInfo.title || '',
+      base_size: baseSize,
       enabled: true
     });
 
@@ -5071,6 +5093,7 @@ async function saveCustomRegions(payload){
             class: winInfo.className || '',
             title: winInfo.title || '',
             regions: relativeRegions,
+            base_size: baseSize,
             enabled: true
           }
         });
@@ -8450,6 +8473,7 @@ function renderPlatformList(){
     </div>`;
   }
   html += `<div onclick="addPlatform()" style="padding:10px 18px;border-radius:10px;cursor:pointer;font-size:14px;border:1.5px dashed rgba(168,85,247,0.2);color:#666;display:flex;align-items:center;gap:6px;">➕ 新增平台</div>`;
+  html += `<div onclick="addWebPlatform()" style="padding:10px 18px;border-radius:10px;cursor:pointer;font-size:14px;border:1.5px dashed rgba(34,211,238,0.25);color:#22d3ee;display:flex;align-items:center;gap:6px;">🌐 新增网页聊天平台</div>`;
   container.innerHTML = html;
 }
 
@@ -8517,6 +8541,36 @@ async function addPlatform(){
   });
 }
 
+async function addWebPlatform(){
+  const name = await showPromptDialog('新增网页聊天平台','请输入平台名称（如：Soul网页版）');
+  if(!name) return;
+  const defaultCfg = {
+    window: {class:'', title:'', regions:{}, base_size:null, enabled:false},
+    message_detection: {
+      method:'unread_poll', threshold:8, interval_ms:1000, poll_interval_ms:10000
+    },
+    unread_detection: {
+      enabled:true,
+      color_h_min:0, color_h_max:20,
+      color_s_min:100, color_s_max:255,
+      color_v_min:100, color_v_max:255,
+      radius_min:8, radius_max:18, aspect_min:0.45,
+      area_min:20, area_max:2500
+    },
+    message_recognition: {
+      method:'raw_vision', opencv_crop_params:{}, opencv_line_params:{}
+    },
+    send_reply: {method:'enter'},
+    rate_limits: {
+      hourly_max:20, daily_max:100, reply_rate:1.0, cooldown_after_reply:15
+    }
+  };
+  apiSend('/api/platforms/'+encodeURIComponent(name),'PUT',defaultCfg).then(()=>{
+    loadPlatforms();
+    showToast('已创建网页聊天平台，请继续「窗口适配」（务必框选会话列表、聊天区、输入框、红点检测范围）','success');
+  });
+}
+
 async function deletePlatform(name){
   if(!await showConfirm(`确定删除平台「${name}」？所有配置将丢失。`)) return;
   try{
@@ -8565,19 +8619,25 @@ function renderPlatformDetail(name){
       locked)}
     ${!locked && cfg.window_configured ? '<div style="margin-top:-8px;margin-bottom:12px;padding-left:0;"><button onclick="startRegionPicker()" style="padding:5px 14px;border-radius:6px;border:1px solid rgba(168,85,247,0.2);background:rgba(168,85,247,0.06);color:#a855f7;cursor:pointer;font-size:11px;">重新适配（默认模板）</button></div>' : ''}
     ${sectionCard('🔔','消息检测',
-      (cfg.detection_method||'handlecount')+' · 阈值:'+ (cfg.detection_threshold||8) +' · 间隔:'+ (cfg.detection_interval_ms||1000) +'ms',
+      (cfg.detection_method||'handlecount') + ((cfg.detection_method||'handlecount')==='unread_poll'
+        ? ' · 轮询:'+(cfg.poll_interval_ms||10000)+'ms'
+        : ' · 阈值:'+(cfg.detection_threshold||8)+' · 间隔:'+(cfg.detection_interval_ms||1000)+'ms'),
       '#888',
-      '检测目标软件是否收到新消息。通过监控进程 HandleCount 变化判断，不同软件需要调整阈值。',
+      (cfg.detection_method||'handlecount')==='unread_poll'
+        ? '按固定间隔截图会话列表，检测红色未读角标；不依赖进程 HandleCount，适合浏览器里的网页聊天。'
+        : '检测目标软件是否收到新消息。通过监控进程 HandleCount 变化判断，不同软件需要调整阈值。',
       '调试', locked?"showToast('微信默认平台不可修改')":'openDetectionDebug(\''+name+'\')', locked)}
     ${sectionCard('🔴','未读检测',
-      '点击调试检测红点',
+      '点击调试检测红点/角标',
       '#888',
-      '检测联系人列表中的未读消息标记（红点/角标）。截图联系人列表区域，自动检测红点位置。',
+      '检测会话列表中的未读标记。网页平台按可配置的半径/面积/宽高比检测数字角标。',
       '调试', locked?"showToast('微信默认平台不可修改')":"openUnreadDebug()", locked)}
     ${sectionCard('💬','消息识别',
-      cfg.recognition_method||'opencv',
+      (cfg.recognition_method||'opencv') + ((cfg.recognition_method||'opencv')==='raw_vision' ? ' · 整图直读' : ''),
       '#888',
-      '识别聊天截图中的消息内容。截图聊天区，OpenCV 裁剪气泡，OCR 识别群名，显示标注结果。',
+      (cfg.recognition_method||'opencv')==='raw_vision'
+        ? '把聊天区整张截图交给视觉模型，忽略资料卡/系统通知，按左右区分自己和对方。'
+        : '识别聊天截图中的消息内容。截图聊天区，OpenCV 裁剪气泡，OCR 识别群名，显示标注结果。',
       '调试', locked?"showToast('微信默认平台不可修改')":"openRecognitionDebug()", locked)}
     ${sectionCard('📤','发送设置',
       '点击调试发送流程',
@@ -8602,8 +8662,58 @@ async function openDetectionDebug(platformName){
       document.getElementById('detInterval').value = cfg.interval_ms || 1000;
       document.getElementById('detThresholdVal').textContent = cfg.threshold || 8;
       document.getElementById('detIntervalVal').textContent = (cfg.interval_ms || 1000) + 'ms';
+      var methodEl = document.getElementById('detMethod');
+      if(methodEl) methodEl.value = cfg.method || 'handlecount';
+      var pollEl = document.getElementById('detPollInterval');
+      if(pollEl) pollEl.value = cfg.poll_interval_ms || 10000;
+      var pollVal = document.getElementById('detPollIntervalVal');
+      if(pollVal) pollVal.textContent = (cfg.poll_interval_ms || 10000) + 'ms';
+      updateDetectionMethodUI();
     }
   }catch(e){ console.error('加载检测配置失败:', e); }
+}
+
+function updateDetectionMethodUI(){
+  var methodEl = document.getElementById('detMethod');
+  var isPoll = methodEl && methodEl.value === 'unread_poll';
+  var hcRow = document.getElementById('detHandleCountRow');
+  var pollRow = document.getElementById('detPollRow');
+  if(hcRow) hcRow.style.display = isPoll ? 'none' : 'flex';
+  if(pollRow) pollRow.style.display = isPoll ? 'flex' : 'none';
+  var btn = document.getElementById('detStartBtn');
+  if(btn) btn.textContent = isPoll ? '▶ 扫描一次' : '▶ 开始测试';
+  var tip = document.getElementById('detTip');
+  if(tip) tip.textContent = isPoll
+    ? '网页平台：每次点击扫描一次会话列表和导航角标；实际运行时按轮询间隔自动扫描。'
+    : '提示：在目标软件中收发消息，观察 HandleCount 变化。红色标记表示超过阈值的触发信号。';
+}
+
+async function runPollScanDebug(){
+  var logArea = document.getElementById('detectionLog');
+  logArea.innerHTML = '<div style="color:#22d3ee;font-size:11px;">⏳ 正在扫描未读角标...</div>';
+  try{
+    var r = await apiSend('/api/platform-debug/poll-scan','POST',{});
+    if(!r || !r.ok || !r.data || !r.data.result){
+      logArea.innerHTML += '<div style="color:#f87171;">扫描失败: '+((r&&r.error)||'未知错误')+'</div>';
+      return;
+    }
+    var d = r.data.result;
+    var html = '<div style="color:#4ade80;font-size:12px;">✓ 扫描完成</div>';
+    html += '<div style="color:#888;font-size:11px;margin-top:6px;">抓图: '+(d.capture_mode||'none')+' · '+(d.capture_ms||0)+'ms</div>';
+    html += '<div style="color:#888;font-size:11px;">导航角标: '+(d.nav_badge?'有':'无')+' · 滚动查找: '+(d.scrolled?'是':'否')+'</div>';
+    if(d.error) html += '<div style="color:#f59e0b;font-size:11px;">状态: '+d.error+'</div>';
+    if(d.dots && d.dots.length){
+      html += '<div style="color:#4ade80;font-size:11px;margin-top:6px;">检测到 '+d.dots.length+' 个角标:</div>';
+      for(var i=0;i<d.dots.length;i++){
+        html += '<div style="color:#888;font-size:11px;margin-left:12px;font-family:monospace;">#'+(i+1)+' ('+d.dots[i].x+','+d.dots[i].y+') r='+d.dots[i].radius+'</div>';
+      }
+    }else{
+      html += '<div style="color:#888;font-size:11px;margin-top:6px;">当前没有可见的未读角标</div>';
+    }
+    logArea.innerHTML = html;
+  }catch(e){
+    logArea.innerHTML = '<div style="color:#f87171;">异常: '+e.message+'</div>';
+  }
 }
 
 function closeDetectionDebug(){
@@ -8612,6 +8722,11 @@ function closeDetectionDebug(){
 }
 
 async function startDetectionTest(){
+  var methodEl = document.getElementById('detMethod');
+  if(methodEl && methodEl.value === 'unread_poll'){
+    await runPollScanDebug();
+    return;
+  }
   if(_detectionTestActive) return;
   _detectionTestActive = true;
   const threshold = parseInt(document.getElementById('detThreshold').value);
@@ -8675,8 +8790,10 @@ function stopDetectionTest(){
 async function saveDetectionConfig(platformName){
   const threshold = parseInt(document.getElementById('detThreshold').value);
   const interval = parseInt(document.getElementById('detInterval').value);
+  const method = document.getElementById('detMethod').value || 'handlecount';
+  const pollInterval = parseInt((document.getElementById('detPollInterval')||{}).value || 10000);
   try{
-    const r = await apiSend('/api/platforms/'+encodeURIComponent(platformName),'PATCH',{section:'message_detection', data:{method:'handlecount', threshold, interval_ms:interval}});
+    const r = await apiSend('/api/platforms/'+encodeURIComponent(platformName),'PATCH',{section:'message_detection', data:{method, threshold, interval_ms:interval, poll_interval_ms:pollInterval}});
     if(r&&r.ok) showToast('检测配置已保存');
     else showToast('保存失败: '+(r&&r.error||''));
   }catch(e){ showToast('保存失败: '+e.message); }
@@ -8702,9 +8819,36 @@ async function loadSavedTemplate(platformName){
 }
 
 // ====== 未读检测调试 ======
-function openUnreadDebug(){
+var _unreadCfg = {};
+
+async function openUnreadDebug(){
   document.getElementById('unreadDebugPanel').style.display = 'flex';
   document.getElementById('unreadResult').innerHTML = '<div style="color:#888;text-align:center;padding:40px 0;">点击"截图检测"开始</div>';
+  try{
+    var data = await apiGet('/api/platforms/'+encodeURIComponent(_activePlatform));
+    if(data && data.code === 0){
+      _unreadCfg = data.config.unread_detection || {};
+      var el;
+      el = document.getElementById('unreadRadiusMin'); if(el) el.value = _unreadCfg.radius_min || 8;
+      el = document.getElementById('unreadRadiusMax'); if(el) el.value = _unreadCfg.radius_max || 18;
+      el = document.getElementById('unreadAspectMin'); if(el) el.value = _unreadCfg.aspect_min || 0.45;
+    }
+  }catch(e){ console.warn('加载未读配置失败:', e); }
+}
+
+async function saveUnreadBadgeConfig(){
+  if(!_unreadCfg) _unreadCfg = {};
+  var data = Object.assign({}, _unreadCfg);
+  data.radius_min = parseFloat(document.getElementById('unreadRadiusMin').value) || 8;
+  data.radius_max = parseFloat(document.getElementById('unreadRadiusMax').value) || 18;
+  data.aspect_min = parseFloat(document.getElementById('unreadAspectMin').value) || 0.45;
+  if(data.area_min === undefined) data.area_min = 20;
+  if(data.area_max === undefined) data.area_max = 2500;
+  try{
+    var r = await apiSend('/api/platforms/'+encodeURIComponent(_activePlatform),'PATCH',{section:'unread_detection', data:data});
+    if(r && r.ok){ _unreadCfg = data; showToast('角标参数已保存'); }
+    else showToast('保存失败: '+((r&&r.error)||''),'error');
+  }catch(e){ showToast('保存失败: '+e.message,'error'); }
 }
 
 async function runUnreadDebug(){
@@ -8715,7 +8859,8 @@ async function runUnreadDebug(){
     if(r && r.ok && r.data){
       var d = r.data;
       var html = '';
-      html += '<div style="margin-bottom:10px;color:#a855f7;font-weight:600;">检测结果：'+d.dot_count+' 个红点</div>';
+      html += '<div style="margin-bottom:10px;color:#a855f7;font-weight:600;">检测结果：'+d.dot_count+' 个角标 · 导航角标:'+(d.nav_badge?'有':'无')+'</div>';
+      html += '<div style="color:#888;margin-bottom:10px;">抓图方式: '+(d.capture_mode||'none')+' · '+(d.capture_ms||0)+'ms · 模式:'+(d.badge_mode||'legacy')+'</div>';
       if(d.rect) html += '<div style="color:#888;margin-bottom:10px;">联系人列表区域: ('+d.rect[0]+','+d.rect[1]+')-('+d.rect[2]+','+d.rect[3]+')</div>';
       // 标注图
       if(d.annotated){
@@ -8758,6 +8903,24 @@ async function runRecognitionDebug(){
     if(r && r.ok && r.data){
       var d = r.data;
       var html = '';
+      if(d.recognition_method === 'raw_vision'){
+        html += '<div style="margin-bottom:10px;color:#a855f7;font-weight:600;">原始截图识别 · '+(d.has_message?'有对方消息':'无对方消息')+'</div>';
+        html += '<div style="color:#22d3ee;margin-bottom:8px;">会话名: '+(d.contact_name||'未知')+' · 消息数: '+(d.message_count||0)+'</div>';
+        if(d.screenshot){
+          html += '<div style="margin-bottom:8px;font-size:11px;color:#888;">原始聊天截图</div>';
+          html += '<img src="data:image/png;base64,'+d.screenshot+'" style="max-width:100%;border-radius:8px;border:1px solid rgba(255,255,255,0.1);margin-bottom:12px;" />';
+        }
+        if(d.messages && d.messages.length){
+          html += '<div style="margin-top:8px;font-size:11px;color:#4ade80;">识别到的消息:</div>';
+          for(var i=0;i<d.messages.length;i++){
+            var m = d.messages[i];
+            var color = m.role === 'self' ? '#4ade80' : '#fb923c';
+            html += '<div style="font-size:11px;color:'+color+';margin-left:12px;margin-top:4px;">['+(m.role==='self'?'自己':'对方')+'] '+String(m.content||'').replace(/</g,'&lt;')+'</div>';
+          }
+        }
+        el.innerHTML = html;
+        return;
+      }
       if(d.summary) html += '<div style="margin-bottom:10px;color:#a855f7;font-weight:600;">'+d.summary+'</div>';
       if(d.contact_name) html += '<div style="margin-bottom:10px;color:#22d3ee;">OCR 联系人名: '+d.contact_name+'</div>';
       // 标注图
@@ -8856,20 +9019,34 @@ async function runSendDebug(dryRun){
       <div id="detectionDebugTitle" style="font-size:15px;color:#a855f7;font-weight:bold;">消息检测调试</div>
       <button onclick="closeDetectionDebug()" style="background:none;border:none;color:#888;font-size:18px;cursor:pointer;">×</button>
     </div>
+    <!-- 检测方式 -->
+    <div style="margin-bottom:12px;">
+      <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">检测方式</label>
+      <select id="detMethod" onchange="updateDetectionMethodUI()" style="width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#e0e0e0;font-size:12px;outline:none;">
+        <option value="handlecount">HandleCount（桌面客户端）</option>
+        <option value="unread_poll">未读角标轮询（网页平台）</option>
+      </select>
+    </div>
     <!-- 参数调节 -->
-    <div style="display:flex;gap:16px;margin-bottom:16px;">
+    <div id="detHandleCountRow" style="display:flex;gap:16px;margin-bottom:16px;">
       <div style="flex:1;">
         <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">HandleCount 阈值: <span id="detThresholdVal" style="color:#22d3ee;">8</span></label>
         <input type="range" id="detThreshold" min="1" max="50" value="8" style="width:100%;" oninput="document.getElementById('detThresholdVal').textContent=this.value">
       </div>
       <div style="flex:1;">
-        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">轮询间隔: <span id="detIntervalVal" style="color:#22d3ee;">1000ms</span></label>
+        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">采样间隔: <span id="detIntervalVal" style="color:#22d3ee;">1000ms</span></label>
         <input type="range" id="detInterval" min="200" max="3000" step="100" value="1000" style="width:100%;" oninput="document.getElementById('detIntervalVal').textContent=this.value+'ms'">
+      </div>
+    </div>
+    <div id="detPollRow" style="display:none;gap:16px;margin-bottom:16px;">
+      <div style="flex:1;">
+        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">轮询间隔: <span id="detPollIntervalVal" style="color:#22d3ee;">10000ms</span></label>
+        <input type="range" id="detPollInterval" min="2000" max="60000" step="1000" value="10000" style="width:100%;" oninput="document.getElementById('detPollIntervalVal').textContent=this.value+'ms'">
       </div>
     </div>
     <!-- 操作按钮 -->
     <div style="display:flex;gap:8px;margin-bottom:16px;">
-      <button onclick="startDetectionTest()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(34,197,94,0.3);background:rgba(34,197,94,0.1);color:#4ade80;cursor:pointer;font-size:12px;">▶ 开始测试</button>
+      <button id="detStartBtn" onclick="startDetectionTest()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(34,197,94,0.3);background:rgba(34,197,94,0.1);color:#4ade80;cursor:pointer;font-size:12px;">▶ 开始测试</button>
       <button onclick="stopDetectionTest()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(248,113,113,0.3);background:rgba(248,113,113,0.1);color:#f87171;cursor:pointer;font-size:12px;">⏹ 停止</button>
       <button onclick="saveDetectionConfig(_activePlatform)" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(34,211,238,0.3);background:rgba(34,211,238,0.1);color:#22d3ee;cursor:pointer;font-size:12px;">💾 保存</button>
     </div>
@@ -8877,7 +9054,7 @@ async function runSendDebug(dryRun){
     <div id="detectionLog" style="background:rgba(0,0,0,0.4);border-radius:8px;padding:12px;height:280px;overflow-y:auto;font-family:monospace;font-size:11px;">
       <div style="color:#888;">点击"开始测试"启动实时 HandleCount 监控</div>
     </div>
-    <div style="font-size:10px;color:#666;margin-top:8px;">提示：在目标软件中收发消息，观察 HandleCount 变化。红色标记表示超过阈值的触发信号。</div>
+    <div id="detTip" style="font-size:10px;color:#666;margin-top:8px;">提示：在目标软件中收发消息，观察 HandleCount 变化。红色标记表示超过阈值的触发信号。</div>
   </div>
 </div>
 
@@ -8887,6 +9064,21 @@ async function runSendDebug(dryRun){
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;">
       <div style="font-size:15px;color:#a855f7;font-weight:bold;">🔴 未读检测调试</div>
       <button onclick="document.getElementById('unreadDebugPanel').style.display='none'" style="background:none;border:none;color:#888;font-size:18px;cursor:pointer;">×</button>
+    </div>
+    <div style="display:flex;gap:10px;margin-bottom:12px;align-items:flex-end;">
+      <div style="flex:1;">
+        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">最小半径(px)</label>
+        <input id="unreadRadiusMin" type="number" value="8" min="1" max="60" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#e0e0e0;font-size:12px;">
+      </div>
+      <div style="flex:1;">
+        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">最大半径(px)</label>
+        <input id="unreadRadiusMax" type="number" value="18" min="1" max="80" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#e0e0e0;font-size:12px;">
+      </div>
+      <div style="flex:1;">
+        <label style="font-size:11px;color:#888;display:block;margin-bottom:4px;">最小宽高比</label>
+        <input id="unreadAspectMin" type="number" value="0.45" min="0.1" max="1" step="0.05" style="width:100%;box-sizing:border-box;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,0.1);background:rgba(255,255,255,0.05);color:#e0e0e0;font-size:12px;">
+      </div>
+      <button onclick="saveUnreadBadgeConfig()" style="padding:7px 12px;border-radius:6px;border:1px solid rgba(34,211,238,0.3);background:rgba(34,211,238,0.1);color:#22d3ee;cursor:pointer;font-size:12px;white-space:nowrap;">💾 保存参数</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:16px;">
       <button onclick="runUnreadDebug()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(34,197,94,0.3);background:rgba(34,197,94,0.1);color:#4ade80;cursor:pointer;font-size:12px;">▶ 截图检测</button>

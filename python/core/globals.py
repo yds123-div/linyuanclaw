@@ -10,10 +10,15 @@ from collections import deque
 is_running = False
 processing = False
 processing_lock = threading.Lock()
+# 手机端人工代发进行中：即使自动回复已暂停，也允许打字管道工作
+manual_send_active = False
 
 # ====== 多微信窗口支持 ======
 # 当前正在处理的微信窗口句柄（0 表示未指定，使用默认行为）
 active_hwnd = 0
+# 当前打开的未读会话行指纹（网页平台冷却用）
+current_unread_key = ""
+current_unread_contact = ""
 # 启用回复的窗口句柄集合（空=全部窗口都回复，非空=只回复集合中的窗口）
 enabled_hwnds = set()
 

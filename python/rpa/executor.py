@@ -721,6 +721,25 @@ class RPAExecutor:
             pass
         return self.wh.bring_to_front()
 
+    def scroll_at(self, screen_x, screen_y, direction="down", times=8):
+        """在屏幕指定位置滚动鼠标滚轮（不点击）。"""
+        x, y = int(screen_x), int(screen_y)
+        try:
+            result = self._send_to_helper({
+                "action": "mouse_scroll",
+                "x": x, "y": y,
+                "direction": direction,
+                "times": max(1, int(times)),
+            }, idle_timeout=10)
+            if result and result.get("status") == "ok":
+                logger.info("鼠标滚动成功 (%d,%d) %s x%d", x, y, direction, times)
+                return True
+            err_msg = result.get("message", "") if result else "子进程无响应"
+            logger.error("鼠标滚动失败 (%d,%d): %s", x, y, err_msg)
+        except Exception as e:
+            logger.error("鼠标滚动异常 (%d,%d): %s", x, y, e)
+        return False
+
     def click_at(self, screen_x, screen_y, delay=0.1, move=True):
         """在屏幕指定坐标执行鼠标左键点击。
 

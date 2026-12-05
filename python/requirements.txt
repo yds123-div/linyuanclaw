@@ -11,7 +11,9 @@ rapidocr-onnxruntime>=1.2.0
 
 # RPA / Automation —— 打字与鼠标轨迹的核心依赖，必须安装
 # 注意：只装 pip 包还不够，还要装 Interception 内核驱动，见 BUILD.md 第三节
-interception==0.6.0
+# 注意：包名是 interception-python（提供 key_down/key_up/beziercurve），
+# 不是 PyPI 上同名的 interception（那是另一套 cffi bindings，API 不兼容）。
+interception-python==1.13.6
 pyclick==0.0.2
 
 # UI Automation (五笔候选框实时读取)

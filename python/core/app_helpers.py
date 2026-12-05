@@ -24,23 +24,45 @@ class SpamTracker:
     def __init__(self, window_seconds=120, threshold=5, cooldown_seconds=120):
         self._history = {}     # {contact: [(timestamp, content), ...]}
         self._cooldowns = {}   # {contact: cooldown_end_timestamp}
+        self._last_seen = {}   # {contact: [content, ...]} 上一次识别到的可见历史
         self._lock = threading.Lock()
         self.window_seconds = window_seconds
         self.threshold = threshold      # 同一内容重复N次触发
         self.cooldown_seconds = cooldown_seconds
-    
+
     def record(self, contact_name, messages=None):
-        """被动记录对方消息内容（每次识别后调用）"""
+        """被动记录对方消息内容（每次识别后调用）。
+
+        只记录「上次识别之后新出现」的消息，避免把聊天记录里本来就有
+        的重复内容每轮重新计数，导致正常历史被误判为刷屏。
+        """
         now = time.time()
         with self._lock:
             if contact_name not in self._history:
                 self._history[contact_name] = []
             if messages:
+                contents = []
                 for m in messages:
                     if m.get("role") == "other":
                         content = str(m.get("content", "")).strip()
                         if content:
-                            self._history[contact_name].append((now, content))
+                            contents.append(content)
+
+                prev = self._last_seen.get(contact_name)
+                if prev is None:
+                    # 第一次看到这个会话：只把最后一条当作新消息，
+                    # 不把整段历史一次性计入。
+                    new_contents = contents[-1:] if contents else []
+                elif contents[:len(prev)] == prev:
+                    # 历史前缀一致，只有尾部是新消息
+                    new_contents = contents[len(prev):]
+                else:
+                    # 会话切换/滚动导致可见历史变化，保守地只记最后一条
+                    new_contents = contents[-1:] if contents else []
+
+                self._last_seen[contact_name] = contents
+                for content in new_contents:
+                    self._history[contact_name].append((now, content))
             else:
                 # 兼容旧调用：只记录时间戳
                 self._history[contact_name].append((now, ""))
@@ -83,9 +105,11 @@ class SpamTracker:
             if contact_name:
                 self._history.pop(contact_name, None)
                 self._cooldowns.pop(contact_name, None)
+                self._last_seen.pop(contact_name, None)
             else:
                 self._history.clear()
                 self._cooldowns.clear()
+                self._last_seen.clear()
 
 
 class BufferLogHandler(logging.Handler):

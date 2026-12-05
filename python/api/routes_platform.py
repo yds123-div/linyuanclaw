@@ -53,6 +53,8 @@ def register_platform_routes(app):
                 "window_enabled": cfg.get("window", {}).get("enabled", False),
                 "detection_method": cfg.get("message_detection", {}).get("method", "handlecount"),
                 "detection_threshold": cfg.get("message_detection", {}).get("threshold", 8),
+                "detection_interval_ms": cfg.get("message_detection", {}).get("interval_ms", 1000),
+                "poll_interval_ms": cfg.get("message_detection", {}).get("poll_interval_ms", 10000),
                 "recognition_method": cfg.get("message_recognition", {}).get("method", "opencv"),
             }
         return {"code": 0, "platforms": result, "active": active}
@@ -85,7 +87,9 @@ def register_platform_routes(app):
         window_cfg = platform_cfg.get("window", {})
         if G.window_helper:
             if window_cfg.get("enabled") and window_cfg.get("regions"):
-                G.window_helper.set_custom_regions(window_cfg["regions"])
+                G.window_helper.set_custom_regions(
+                    window_cfg["regions"], window_cfg.get("base_size")
+                )
                 G.window_helper.set_custom_window(
                     class_name=window_cfg.get("class") or None,
                     title=window_cfg.get("title") or None
@@ -93,6 +97,23 @@ def register_platform_routes(app):
             else:
                 G.window_helper.set_custom_regions(None)
                 G.window_helper.set_custom_window(None, None)
+
+        # 应用平台级频率限制
+        if G.rate_limiter:
+            G.rate_limiter.apply_overrides(platform_cfg.get("rate_limits"))
+
+        # 运行中切换平台：检测方式变化时重启监控
+        if G.is_running and G.monitor:
+            detection_cfg = platform_cfg.get("message_detection", {}) or {}
+            new_method = detection_cfg.get("method", "handlecount")
+            old_method = getattr(G.monitor, "detection_method", "handlecount")
+            G.monitor.set_detection_method(
+                new_method, detection_cfg.get("poll_interval_ms", 10000))
+            if new_method != old_method:
+                from core.chat_replier import on_message_detected
+                G.monitor.stop()
+                G.monitor.start(on_message_detected)
+                logger.info("平台切换：消息检测方式已重启为 %s", new_method)
 
         logger.info("激活平台已切换: %s", name)
         return {"code": 0, "message": "已切换", "active": name}
@@ -111,6 +132,10 @@ def register_platform_routes(app):
             c["platforms"] = {}
         c["platforms"][name] = body
         save_config()
+        # 保存的是当前激活平台时，立即应用平台级频率限制
+        import core.globals as G
+        if c.get("active_platform") == name and G.rate_limiter:
+            G.rate_limiter.apply_overrides(body.get("rate_limits"))
         logger.info("平台配置已保存: %s", name)
         return {"code": 0, "message": "已保存"}
 
@@ -124,8 +149,33 @@ def register_platform_routes(app):
         if name in c.get("platforms", {}):
             del c["platforms"][name]
             if c.get("active_platform") == name:
-                # 切换到微信
+                # 切换到微信，并立即应用微信的窗口/频率/检测方式
                 c["active_platform"] = "微信"
+                import core.globals as G
+                wx_cfg = c.get("platforms", {}).get("微信", {}) or {}
+                if G.window_helper:
+                    wx_win = wx_cfg.get("window", {}) or {}
+                    if wx_win.get("enabled") and wx_win.get("regions"):
+                        G.window_helper.set_custom_regions(
+                            wx_win["regions"], wx_win.get("base_size"))
+                        G.window_helper.set_custom_window(
+                            class_name=wx_win.get("class") or None,
+                            title=wx_win.get("title") or None)
+                    else:
+                        G.window_helper.set_custom_regions(None)
+                        G.window_helper.set_custom_window(None, None)
+                if G.rate_limiter:
+                    G.rate_limiter.apply_overrides(wx_cfg.get("rate_limits"))
+                if G.is_running and G.monitor:
+                    det = wx_cfg.get("message_detection", {}) or {}
+                    new_method = det.get("method", "handlecount")
+                    old_method = getattr(G.monitor, "detection_method", "handlecount")
+                    G.monitor.set_detection_method(
+                        new_method, det.get("poll_interval_ms", 10000))
+                    if new_method != old_method:
+                        from core.chat_replier import on_message_detected
+                        G.monitor.stop()
+                        G.monitor.start(on_message_detected)
             save_config()
             logger.info("平台配置已删除: %s", name)
             return {"code": 0, "message": "已删除"}
@@ -149,16 +199,20 @@ def register_platform_routes(app):
         data = body.get("data", {})
 
         if section not in ("window", "message_detection", "unread_detection",
-                           "message_recognition", "send_reply"):
+                           "message_recognition", "send_reply", "rate_limits"):
             return {"code": -1, "message": f"无效的配置段: {section}"}
 
         c["platforms"][name][section] = data
         save_config()
 
+        # 频率限制实时应用到运行中的限流器
+        if section == "rate_limits" and c.get("active_platform") == name and G.rate_limiter:
+            G.rate_limiter.apply_overrides(data)
+
         # 如果更新的是当前激活平台的 window 配置，实时应用到 window_helper
         if section == "window" and c.get("active_platform") == name and G.window_helper:
             if data.get("enabled") and data.get("regions"):
-                G.window_helper.set_custom_regions(data["regions"])
+                G.window_helper.set_custom_regions(data["regions"], data.get("base_size"))
                 G.window_helper.set_custom_window(
                     class_name=data.get("class") or None,
                     title=data.get("title") or None
@@ -285,9 +339,10 @@ def register_platform_routes(app):
         """
         import base64
         import cv2
-        import numpy as np
-        from PIL import ImageGrab
         import core.globals as G
+        from config_manager import get_config
+        from detection.red_dot_detector import badge_config_from_unread_cfg
+        from utils import window_capture
 
         if not G.window_helper:
             return {"code": -1, "message": "window_helper 未初始化"}
@@ -300,25 +355,32 @@ def register_platform_routes(app):
         if not rect:
             return {"code": -1, "message": "无法获取联系人列表区域"}
 
-        # 截图
-        pil_img = ImageGrab.grab(bbox=rect)
-        img = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+        c = get_config()
+        platform_cfg = (c.get("platforms", {}) or {}).get(
+            c.get("active_platform", ""), {}) or {}
+        badge_cfg = badge_config_from_unread_cfg(
+            platform_cfg.get("unread_detection", {}))
+
+        # 网页平台优先后台抓图，避免调试时抢焦点
+        cap = window_capture.capture_rect(
+            hwnd, rect, prefer_background=(badge_cfg is not None))
+        img = cap.get("image")
+        if img is None:
+            return {"code": -1, "message": f"截图失败: {cap.get('reason', '')}"}
 
         # 原始截图 base64
         _, buf = cv2.imencode('.png', img)
         screenshot_b64 = base64.b64encode(buf).decode('utf-8')
 
-        # 红点检测
-        sidebar_range = None
-        custom_regions = G.window_helper.get_custom_regions()
-        if custom_regions and "red_dot_sidebar" in custom_regions:
-            sr = custom_regions["red_dot_sidebar"]
-            sidebar_range = {"left": sr["x"], "right": sr["x"] + sr["w"]}
+        sidebar_range = G.window_helper.get_red_dot_sidebar_range(hwnd)
+        dpi_scale = G.window_helper.get_dpi_scale(hwnd)
 
         dots = []
         annotated = img.copy()
         if G.red_dot_detector:
-            dots = G.red_dot_detector.detect(rect, sidebar_range=sidebar_range)
+            dots = G.red_dot_detector.detect_from_image(
+                img, rect, sidebar_range=sidebar_range,
+                dpi_scale=dpi_scale, badge_cfg=badge_cfg)
             # 在标注图上画绿圈
             for (sx, sy, radius) in dots:
                 cv2.circle(annotated, (int(sx - rect[0]), int(sy - rect[1])), max(int(radius), 5), (0, 255, 0), 2)
@@ -328,15 +390,41 @@ def register_platform_routes(app):
         _, buf2 = cv2.imencode('.png', annotated)
         annotated_b64 = base64.b64encode(buf2).decode('utf-8')
 
-        logger.info("[未读检测调试] 区域=%s, 红点数=%d", rect, len(dots))
+        # 导航「消息」按钮角标
+        nav_badge = False
+        nav_rect = G.window_helper.get_chat_button_rect(hwnd)
+        if nav_rect and G.red_dot_detector:
+            nav_cap = window_capture.capture_rect(
+                hwnd, nav_rect, prefer_background=(badge_cfg is not None))
+            if nav_cap.get("image") is not None:
+                nav_badge = G.red_dot_detector.detect_chat_button_dot(
+                    nav_rect, dpi_scale=dpi_scale, badge_cfg=badge_cfg,
+                    capture=lambda: nav_cap["image"])
+
+        logger.info("[未读检测调试] 区域=%s, 角标数=%d, 导航角标=%s, 抓图=%s",
+                    rect, len(dots), nav_badge, cap.get("mode"))
         return {
             "code": 0,
             "screenshot": screenshot_b64,
             "annotated": annotated_b64,
             "dots": [{"x": int(x), "y": int(y), "radius": int(r)} for x, y, r in dots],
             "rect": list(rect),
-            "dot_count": len(dots)
+            "dot_count": len(dots),
+            "nav_badge": bool(nav_badge),
+            "capture_mode": cap.get("mode", ""),
+            "capture_ms": round(cap.get("elapsed_ms", 0.0), 1),
+            "badge_mode": "web" if badge_cfg else "legacy",
         }
+
+    # ====== 未读轮询调试 ======
+
+    @app.post("/api/platform-debug/poll-scan")
+    async def debug_poll_scan():
+        """执行一次未读轮询扫描（不触发自动回复）。"""
+        from detection.unread_poller import UnreadPoller
+        poller = UnreadPoller(interval_ms=10000)
+        result = poller.scan_once(allow_when_stopped=True, trigger=False)
+        return {"code": 0, "result": result}
 
     # ====== 消息识别调试 ======
 
@@ -367,9 +455,16 @@ def register_platform_routes(app):
         if not hwnd:
             return {"code": -1, "message": "未找到目标窗口"}
 
+        c = get_config()
+        platform_cfg = (c.get("platforms", {}) or {}).get(
+            c.get("active_platform", ""), {}) or {}
+        recognition_method = (platform_cfg.get("message_recognition", {}) or {}).get(
+            "method", "opencv")
+
         # 截图聊天区
         from ai.vision_analyzer import capture_chat_image
-        img = capture_chat_image(G.window_helper)
+        img = capture_chat_image(
+            G.window_helper, prefer_background=(recognition_method == "raw_vision"))
         if img is None:
             return {"code": -1, "message": "聊天截图失败"}
 
@@ -377,8 +472,22 @@ def register_platform_routes(app):
         _, buf = cv2.imencode('.png', img)
         screenshot_b64 = base64.b64encode(buf).decode('utf-8')
 
-        c = get_config()
-        result = {"code": 0, "screenshot": screenshot_b64}
+        if recognition_method == "raw_vision":
+            from core.chat_recognizer import _recognize_raw_chat_image
+            raw = _recognize_raw_chat_image(c, img)
+            return {
+                "code": 0,
+                "recognition_method": "raw_vision",
+                "screenshot": screenshot_b64,
+                "contact_name": raw.get("contact_name", ""),
+                "has_message": raw.get("has_message", False),
+                "messages": raw.get("messages", []),
+                "message_count": len(raw.get("messages", []) or []),
+                "summary": "原始截图识别（忽略资料卡/系统通知）",
+            }
+
+        result = {"code": 0, "screenshot": screenshot_b64,
+                  "recognition_method": "opencv"}
 
         # OpenCV 气泡检测
         opencv_enabled = c.get("opencv_bubble_enabled", True)
@@ -528,25 +637,41 @@ def register_platform_routes(app):
             logger.info("[发送设置调试] 试运行完成，未实际发送")
             return {"code": 0, "steps": steps, "input_box_rect": list(input_rect), "dry_run": True}
 
-        # 步骤4：输入文字
+        # 调试发送时需要绕过“未启动”的停止检查；结束后恢复原状态
+        _was_running = G.is_running
+        if not _was_running:
+            G.is_running = True
         try:
-            c = get_config()
-            G.rpa_executor.type_text(test_text, input_mode=c.get("input_mode", "wubi"))
-            time.sleep(0.3)
-            steps.append({"step": 4, "action": "输入测试文字", "result": "success",
-                         "detail": f"已输入: {test_text}"})
-        except Exception as e:
-            steps.append({"step": 4, "action": "输入测试文字", "result": "fail", "detail": str(e)})
-            return {"code": -1, "message": "输入文字失败", "steps": steps}
+            # 步骤4：输入文字
+            try:
+                c = get_config()
+                typed_ok = G.rpa_executor.type_text(
+                    test_text, input_mode=c.get("input_mode", "wubi"))
+                time.sleep(0.3)
+                if not typed_ok:
+                    steps.append({"step": 4, "action": "输入测试文字", "result": "fail",
+                                  "detail": "输入子进程返回失败"})
+                    return {"code": -1, "message": "输入文字失败", "steps": steps}
+                steps.append({"step": 4, "action": "输入测试文字", "result": "success",
+                             "detail": f"已输入: {test_text}"})
+            except Exception as e:
+                steps.append({"step": 4, "action": "输入测试文字", "result": "fail", "detail": str(e)})
+                return {"code": -1, "message": "输入文字失败", "steps": steps}
 
-        # 步骤5：按回车发送
-        try:
-            G.rpa_executor._send_enter_isolated()
-            time.sleep(0.3)
-            steps.append({"step": 5, "action": "按回车发送", "result": "success", "detail": "已发送"})
-        except Exception as e:
-            steps.append({"step": 5, "action": "按回车发送", "result": "fail", "detail": str(e)})
-            return {"code": -1, "message": "回车发送失败", "steps": steps}
+            # 步骤5：按回车发送
+            try:
+                enter_ok = G.rpa_executor._send_enter_isolated()
+                time.sleep(0.3)
+                if not enter_ok:
+                    steps.append({"step": 5, "action": "按回车发送", "result": "fail",
+                                  "detail": "回车子进程返回失败"})
+                    return {"code": -1, "message": "回车发送失败", "steps": steps}
+                steps.append({"step": 5, "action": "按回车发送", "result": "success", "detail": "已发送"})
+            except Exception as e:
+                steps.append({"step": 5, "action": "按回车发送", "result": "fail", "detail": str(e)})
+                return {"code": -1, "message": "回车发送失败", "steps": steps}
 
-        logger.info("[发送设置调试] 发送完成: %s", test_text)
-        return {"code": 0, "steps": steps, "input_box_rect": list(input_rect), "dry_run": False}
+            logger.info("[发送设置调试] 发送完成: %s", test_text)
+            return {"code": 0, "steps": steps, "input_box_rect": list(input_rect), "dry_run": False}
+        finally:
+            G.is_running = _was_running

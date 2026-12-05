@@ -55,6 +55,8 @@
     "keywords": []
   },
   "python_port": 9527,
+  "lan_access_enabled": false,
+  "auto_launch": true,
   "banned_words_mode": "exact",
   "banned_words_action": "synonym",
   "stats_start_date": "2026-05-30",

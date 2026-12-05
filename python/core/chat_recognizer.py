@@ -18,9 +18,12 @@ import core.globals as G
 
 
 def _open_first_unread_chat() -> bool:
-    """点击首个未读会话"""
+    """点击首个未读会话（网页平台会跳过冷却中的会话）"""
     from config_manager import get_config
-    
+    from core.conversation_cooldown import get_cooldown, row_fingerprint
+    from detection.red_dot_detector import badge_config_from_unread_cfg
+    from utils import window_capture
+
     hwnd = G.window_helper.find_im_window()
     if not hwnd:
         G.logger.error("未找到目标窗口")
@@ -36,12 +39,39 @@ def _open_first_unread_chat() -> bool:
 
     # 获取自定义红点侧边栏 X 范围（如果框选了的话）
     sidebar_range = G.window_helper.get_red_dot_sidebar_range(hwnd)
-    dots = G.red_dot_detector.detect(contact_rect, sidebar_range=sidebar_range)
+    dpi_scale = G.window_helper.get_dpi_scale(hwnd)
+
+    c = get_config()
+    platform_cfg = _get_active_platform_cfg(c)
+    detection_method = (platform_cfg.get("message_detection", {}) or {}).get(
+        "method", "handlecount")
+    badge_cfg = badge_config_from_unread_cfg(
+        (platform_cfg.get("unread_detection", {}) or {}))
+    is_web = (detection_method == "unread_poll") or (badge_cfg is not None)
+
+    contact_img = None
+    if is_web:
+        cap = window_capture.capture_rect(hwnd, contact_rect)
+        contact_img = cap.get("image")
+        dots = G.red_dot_detector.detect_from_image(
+            contact_img, contact_rect,
+            sidebar_range=sidebar_range,
+            dpi_scale=dpi_scale,
+            badge_cfg=badge_cfg,
+        ) if contact_img is not None else []
+    else:
+        dots = G.red_dot_detector.detect(
+            contact_rect, sidebar_range=sidebar_range, dpi_scale=dpi_scale)
+
     if not dots:
-        # 联系栏无红点，检查聊天按钮是否有红点（需开关开启）
-        _cfg = get_config()
+        if is_web:
+            G.current_unread_key = ""
+            G.logger.info("未检测到未读会话")
+            return False
+
+        # 微信旧逻辑：联系栏无红点，检查聊天按钮是否有红点
         chat_btn = G.window_helper.get_chat_button_rect(hwnd)
-        if chat_btn and _cfg.get("chat_button_fallback", True) and G.red_dot_detector.detect_chat_button_dot(chat_btn):
+        if chat_btn and c.get("chat_button_fallback", True) and G.red_dot_detector.detect_chat_button_dot(chat_btn):
             cb_x1, cb_y1, cb_x2, cb_y2 = chat_btn
             cx = random.randint(cb_x1 + 3, cb_x2 - 3)
             cy = random.randint(cb_y1 + 3, cb_y2 - 3)
@@ -51,8 +81,8 @@ def _open_first_unread_chat() -> bool:
             G.rpa_executor.click_at(cx, cy, move=False)
             time.sleep(random.uniform(0.4, 0.7))
 
-            # 双击后重新检测联系栏红点
-            dots = G.red_dot_detector.detect(contact_rect, sidebar_range=sidebar_range)
+            dots = G.red_dot_detector.detect(
+                contact_rect, sidebar_range=sidebar_range, dpi_scale=dpi_scale)
             if not dots:
                 G.logger.info("双击聊天按钮后未检测到联系栏红点，退出")
                 return False
@@ -61,14 +91,34 @@ def _open_first_unread_chat() -> bool:
             G.logger.info("未检测到未读消息（联系栏和聊天按钮均无红点）")
             return False
 
-    # 以检测到的红点为中心点击
-    target_x, target_y, _ = sorted(dots, key=lambda item: item[1])[0]
-    CI_LEFT_OFF = 40; CI_RIGHT_OFF = 94
-    CI_UP_OFF = 5; CI_DOWN_OFF = 42
-    click_x = random.randint(target_x - CI_LEFT_OFF, target_x + CI_RIGHT_OFF)
-    click_y = random.randint(target_y - CI_UP_OFF, target_y + CI_DOWN_OFF)
+    # 从上到下选第一个不在冷却中的会话
+    cooldown = get_cooldown()
+    target = None
+    target_key = ""
+    for dot in sorted(dots, key=lambda item: item[1]):
+        key = row_fingerprint(contact_img, contact_rect, dot, dpi_scale) if contact_img is not None else ""
+        if key and cooldown.is_cooled(key):
+            G.logger.info("跳过冷却中的会话: key=%s", key[:8])
+            continue
+        target = dot
+        target_key = key
+        break
+
+    if target is None:
+        G.current_unread_key = ""
+        G.logger.info("所有未读会话都在冷却中")
+        return False
+
+    G.current_unread_key = target_key
+
+    # 在角标左侧、会话行内部点击，避免点到右侧聊天区
+    left, top, right, bottom = contact_rect
+    scale = dpi_scale if dpi_scale and dpi_scale > 0 else 1.0
+    offset = random.randint(int(30 * scale), int(80 * scale))
+    click_x = max(left + 5, min(right - 5, target[0] - offset))
+    click_y = max(top + 5, min(bottom - 5, target[1]))
     G.rpa_executor.click_at(click_x, click_y)
-    G.logger.info("已单击首个未读会话: (%d, %d)", click_x, click_y)
+    G.logger.info("已单击首个未读会话: (%d, %d), key=%s", click_x, click_y, target_key[:8])
     return True
 
 
@@ -92,9 +142,9 @@ def _save_debug_images(img, name_bar_3x, ocr_result, strip_image, bubbles_info,
         _put_text(img_annotated, f"img size: {img.shape[1]}x{img.shape[0]}", (10, img.shape[0] - 10), (200, 200, 200), 0.4)
         cv2.imwrite(os.path.join(debug_dir, f"{ts}_01_raw_capture.png"), img_annotated)
 
-    # 2. OCR 名称栏裁切图（4x放大）+ 标注每个 OCR 结果
-    if name_bar_4x is not None:
-        bar_annotated = name_bar_4x.copy()
+    # 2. OCR 名称栏裁切图（3x放大）+ 标注每个 OCR 结果
+    if name_bar_3x is not None:
+        bar_annotated = name_bar_3x.copy()
         if ocr_result:
             for item in ocr_result:
                 bbox = item[0]
@@ -155,10 +205,82 @@ def _save_debug_images(img, name_bar_3x, ocr_result, strip_image, bubbles_info,
     G.logger.info("[调试] 已保存识别区域图片到 logs/debug_images/ (%s)", ts)
 
 
+def _get_active_platform_cfg(c: dict):
+    """获取当前激活平台的配置段。"""
+    name = c.get("active_platform", "")
+    return (c.get("platforms", {}) or {}).get(name, {}) or {}
+
+
+def _get_recognition_method(c: dict):
+    """当前平台的识别方式：opencv / raw_vision。"""
+    cfg = _get_active_platform_cfg(c)
+    return (cfg.get("message_recognition", {}) or {}).get("method", "opencv")
+
+
+def _ocr_contact_name(img):
+    """从聊天区顶部 OCR 会话名；失败返回空字符串。"""
+    if img is None:
+        return ""
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+        _ocr = RapidOCR()
+        ocr_rect = G.window_helper.get_ocr_name_bar_rect()
+        top_offset = ocr_rect.get("top", 4)
+        crop_y = top_offset + ocr_rect.get("height", 44)
+        crop_x = ocr_rect.get("width", 308)
+        name_bar = img[top_offset:crop_y, :crop_x]
+        if name_bar.size == 0:
+            return ""
+        name_bar_3x = cv2.resize(name_bar, None, fx=3.0, fy=3.0,
+                                interpolation=cv2.INTER_LANCZOS4)
+        ocr_result, _ = _ocr(name_bar_3x)
+        if ocr_result:
+            texts = [item[1] for item in ocr_result
+                     if item[1] and float(item[2]) > 0.5]
+            if texts:
+                return " ".join(texts).strip()
+    except Exception as e:
+        G.logger.warning("OCR 识别名称失败: %s", e)
+    return ""
+
+
+def _recognize_raw_chat_image(c: dict, img):
+    """网页平台：整张聊天截图交给视觉模型识别。"""
+    from ai.vision_analyzer import recognize_raw_chat
+    from core.app_helpers import get_active_model_config
+
+    _vkey, _vmodel, _vurl = get_active_model_config(c, "vision")
+    result = recognize_raw_chat(
+        api_key=_vkey,
+        image_bgr=img,
+        model=_vmodel,
+        base_url=_vurl,
+    )
+
+    contact_name = _ocr_contact_name(img)
+    if not contact_name:
+        contact_name = (result.get("contact_name") or "").strip()
+    if not contact_name:
+        contact_name = "未知联系人"
+
+    messages = result.get("messages") or []
+    has_message = bool(result.get("has_message", bool(messages)))
+    G.logger.info("原始截图识别: 名称=%s, has_message=%s, %d 条消息",
+                  contact_name, has_message, len(messages))
+
+    return {
+        "contact_name": contact_name,
+        "messages": messages,
+        "is_group": False,
+        "group_member_count": 0,
+        "has_message": has_message,
+    }
+
+
 def _recognize_current_chat(c: dict):
     """截图识别当前聊天窗口内容
 
-    返回 dict: {contact_name, messages, is_group, group_member_count}
+    返回 dict: {contact_name, messages, is_group, group_member_count, has_message}
     或 None（识别失败）
     """
     from ai.vision_analyzer import (
@@ -167,10 +289,17 @@ def _recognize_current_chat(c: dict):
     )
     from detection.bubble_verifier import create_bubble_strip
 
-    img = capture_chat_image(G.window_helper)
+    recognition_method = _get_recognition_method(c)
+    img = capture_chat_image(
+        G.window_helper,
+        prefer_background=(recognition_method == "raw_vision"),
+    )
     if img is None:
         G.logger.warning("聊天截图失败")
         return None
+
+    if recognition_method == "raw_vision":
+        return _recognize_raw_chat_image(c, img)
 
     # 第一步：OpenCV 检测气泡 → 裁剪 → 放大 → 拼竖条
     opencv_enabled = c.get("opencv_bubble_enabled", True)

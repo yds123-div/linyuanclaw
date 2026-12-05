@@ -229,8 +229,29 @@ def register_core_routes(app):
                 js_content = f.read()
             return Response(
                 content=js_content.encode('utf-8'),
-                media_type="application/javascript"
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-store"},
             )
+
+    @app.get("/api/auth/config-status")
+    async def auth_config_status():
+        """授权配置状态。
+
+        仅供源码运行（非 PyInstaller 打包）的本地开发模式使用：
+        当没有配置 LYCLAW_AUTH_SERVER 时，前端跳过登录层直接进入主界面。
+        打包版仍按原授权流程执行。
+        """
+        import sys as _sys
+        configured = False
+        try:
+            from auth_proxy import get_auth_server_url
+            configured = bool(get_auth_server_url())
+        except Exception:
+            configured = False
+        return {
+            "configured": configured,
+            "dev": not getattr(_sys, "frozen", False),
+        }
 
     @app.post("/api/auth/sign-license")
     async def sign_license_data(request: Request):
@@ -335,6 +356,17 @@ def register_core_routes(app):
         err = _validate_ai_config(get_config())
         if err:
             raise HTTPException(400, err)
+        c = get_config()
+        platform_cfg = (c.get("platforms", {}) or {}).get(
+            c.get("active_platform", ""), {}) or {}
+        if G.rate_limiter:
+            G.rate_limiter.apply_overrides(platform_cfg.get("rate_limits"))
+        if G.monitor:
+            detection_cfg = platform_cfg.get("message_detection", {}) or {}
+            G.monitor.set_detection_method(
+                detection_cfg.get("method", "handlecount"),
+                detection_cfg.get("poll_interval_ms", 10000),
+            )
         G.is_running = True
         G.monitor.reset()
         G.monitor.start(on_message_detected)
@@ -494,6 +526,9 @@ def register_core_routes(app):
         G.rate_limiter.cooldown_seconds = update.cooldown_after_reply; G.rate_limiter.reply_rate = update.reply_rate
         G.rate_limiter.night_mode = update.night_mode; G.rate_limiter.night_start = update.night_start
         G.rate_limiter.night_end = update.night_end
+        G.rate_limiter.update_base_limits(
+            update.hourly_max, update.daily_max,
+            update.cooldown_after_reply, update.reply_rate)
         G.monitor.poll_interval_ms = update.poll_interval_ms; G.monitor.handle_threshold = update.handle_threshold
         logger.info("配置已更新, chat_model=%s, vision_model=%s, cooldown=%ds, enable_group_reply=%s",
                     update.chat_model, update.vision_model, update.cooldown_after_reply, update.enable_group_reply)
@@ -680,7 +715,12 @@ def register_core_routes(app):
         """获取自定义窗口区域配置"""
         c = get_config()
         regions = c.get("custom_window_regions", {})
-        return {"code": 0, "regions": regions, "enabled": c.get("custom_regions_enabled", False)}
+        return {
+            "code": 0,
+            "regions": regions,
+            "enabled": c.get("custom_regions_enabled", False),
+            "base_size": c.get("custom_window_base"),
+        }
 
     @app.put("/api/custom-regions")
     async def save_custom_regions(payload: dict):
@@ -701,12 +741,15 @@ def register_core_routes(app):
         window_class = payload.get("window_class", "")
         window_title = payload.get("window_title", "")
         enabled = payload.get("enabled", True)
+        base_size = payload.get("base_size")
         # 是否只更新 regions（不覆盖窗口标识配置）
         regions_only = payload.get("regions_only", False)
 
         c = get_config()
         c["custom_window_regions"] = regions
         c["custom_regions_enabled"] = enabled
+        if base_size:
+            c["custom_window_base"] = base_size
         if not regions_only:
             # 完整保存：同时更新窗口标识
             c["custom_window_class"] = window_class
@@ -715,7 +758,7 @@ def register_core_routes(app):
         # 应用到 WindowHelper
         if G.window_helper:
             if enabled and regions:
-                G.window_helper.set_custom_regions(regions)
+                G.window_helper.set_custom_regions(regions, base_size or c.get("custom_window_base"))
                 # 只有完整保存且传了窗口标识才设置 custom_window，避免清 DPI 缓存
                 if not regions_only and (window_class or window_title):
                     G.window_helper.set_custom_window(
@@ -738,6 +781,7 @@ def register_core_routes(app):
         c["custom_window_regions"] = {}
         c["custom_window_class"] = ""
         c["custom_window_title"] = ""
+        c["custom_window_base"] = None
         c["custom_regions_enabled"] = False
         if G.window_helper:
             G.window_helper.set_custom_regions(None)

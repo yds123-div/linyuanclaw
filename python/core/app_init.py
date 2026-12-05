@@ -28,6 +28,8 @@ DEFAULT_CONFIG = {
     "cooldown_after_reply": 0, "typing_speed_min": 100, "typing_speed_max": 120,
     "typo_rate": 0, "max_contacts_per_round": 5,
     "poll_interval_ms": 1000, "handle_threshold": 8, "python_port": 9527,
+    "lan_access_enabled": False,  # 是否允许同一局域网内的手机访问（重启生效）
+    "auto_launch": True,  # 打包版是否开机自启（Electron 读取，false 可关闭）
     "enable_memory": True, "memory_max_context": 50, "memory_max_storage_gb": 5.0,
     "input_mode": "mixed", "reply_language": "auto",
     "english_paste_threshold": 70, "max_chinese_reply_len": 100, "max_english_reply_len": 200,
@@ -39,6 +41,7 @@ DEFAULT_CONFIG = {
     "custom_window_regions": {},  # 自定义窗口区域（可视化框选）— 兼容旧版，新版用 platforms
     "custom_window_class": "",    # 框选时锁定的窗口类名 — 兼容旧版
     "custom_window_title": "",    # 框选时锁定的窗口标题 — 兼容旧版
+    "custom_window_base": None,   # 框选时的窗口尺寸 {"w","h"} — 兼容旧版
     "custom_regions_enabled": False,  # 是否启用自定义区域 — 兼容旧版
     "opencv_bubble_enabled": True,   # OpenCV 气泡检测开关（默认打开）
     "contact_id_screenshot_enabled": True,  # 微信号识别截图区域开关（默认打开）
@@ -51,12 +54,14 @@ DEFAULT_CONFIG = {
                 "class": "",
                 "title": "",
                 "regions": {},  # 框选的区域配置
+                "base_size": None,  # 框选时的窗口尺寸 {"w","h"}；运行中按比例缩放
                 "enabled": False,
             },
             "message_detection": {
-                "method": "handlecount",  # handlecount / window_title_change / screenshot_diff
+                "method": "handlecount",  # handlecount / unread_poll
                 "threshold": 8,
                 "interval_ms": 1000,
+                "poll_interval_ms": 10000,  # unread_poll 的轮询间隔
             },
             "unread_detection": {
                 "enabled": True,
@@ -64,15 +69,17 @@ DEFAULT_CONFIG = {
                 "color_s_min": 100, "color_s_max": 255,
                 "color_v_min": 100, "color_v_max": 255,
                 "min_radius": 5,
+                # 网页平台可选：radius_min/radius_max/aspect_min/area_min/area_max
             },
             "message_recognition": {
-                "method": "opencv",  # opencv / pure_ai
+                "method": "opencv",  # opencv / raw_vision
                 "opencv_crop_params": {},
                 "opencv_line_params": {},
             },
             "send_reply": {
                 "method": "enter",  # enter / button_click
             },
+            "rate_limits": {},  # 可选：覆盖全局 hourly_max/daily_max/reply_rate/cooldown_after_reply
         }
     },
     "my_display_name": "", "group_reply_rate": 1, "group_reply_mode": "smart",
@@ -213,7 +220,9 @@ def init_components(config, logger):
         platform_cfg = platforms[active_platform]
         window_cfg = platform_cfg.get("window", {})
         if window_cfg.get("enabled") and window_cfg.get("regions"):
-            window_helper.set_custom_regions(window_cfg["regions"])
+            window_helper.set_custom_regions(
+                window_cfg["regions"], window_cfg.get("base_size")
+            )
             window_helper.set_custom_window(
                 class_name=window_cfg.get("class") or None,
                 title=window_cfg.get("title") or None
@@ -226,18 +235,26 @@ def init_components(config, logger):
             monitor.handle_threshold = detection_cfg["threshold"]
         if detection_cfg.get("interval_ms"):
             monitor.poll_interval_ms = detection_cfg["interval_ms"]
+        monitor.set_detection_method(
+            detection_cfg.get("method", "handlecount"),
+            detection_cfg.get("poll_interval_ms", 10000),
+        )
+        # 平台级频率限制（网页平台可单独设得更保守）
+        rate_limiter.apply_overrides(platform_cfg.get("rate_limits"))
     # 如果平台配置没加载到窗口适配，回退到旧版配置
     if not _platform_window_loaded and config.get("custom_regions_enabled", False) and config.get("custom_window_regions"):
-        window_helper.set_custom_regions(config["custom_window_regions"])
+        window_helper.set_custom_regions(
+            config["custom_window_regions"], config.get("custom_window_base")
+        )
         window_helper.set_custom_window(
             class_name=config.get("custom_window_class") or None,
             title=config.get("custom_window_title") or None
         )
         logger.info("从旧版配置加载窗口适配")
 
-    # 停止检查回调
+    # 停止检查回调（人工代发期间不受自动回复暂停影响）
     def _check_should_stop():
-        return not G.is_running
+        return (not G.is_running) and (not getattr(G, "manual_send_active", False))
     rpa_executor.set_stop_check(_check_should_stop)
 
     return rpa_executor

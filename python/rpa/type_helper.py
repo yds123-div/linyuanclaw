@@ -42,6 +42,18 @@ import io
 import threading
 from collections import OrderedDict
 
+# ====== Windows DPI 感知（必须在读取屏幕尺寸/换算鼠标坐标之前）======
+# 主后端现在按物理像素传坐标；子进程若仍为 DPI unaware，
+# GetSystemMetrics 会返回逻辑尺寸，Interception 绝对坐标换算会整体偏移。
+if sys.platform == 'win32':
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # PER_MONITOR_DPI_AWARE
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 # 配置日志到 stderr（不污染 stdout 通信通道）
 logging.basicConfig(
     level=logging.INFO,
@@ -1073,30 +1085,38 @@ using System;
 using System.Runtime.InteropServices;
 
 public class TsfSwitcher {
-    [ComImport, Guid("A3FB9E50-5741-4A1A-A323-0C54C70F7E4C")]
-    class TF_InputProcessorProfiles { }
-
     [DllImport("msctf.dll", PreserveSig = false)]
     static extern void TF_CreateInputProcessorProfiles(
-        out ITfInputProcessorProfilesMgr ppIPM);
+        out ITfInputProcessorProfiles ppIP);
 
-    [ComImport, Guid("A4B544A1-438D-4B41-8323-1837B57C9D6B")]
+    [ComImport, Guid("1F02B6C5-7842-4EE6-8A0B-9A24183A95CA")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface ITfInputProcessorProfilesMgr
+    interface ITfInputProcessorProfiles
     {
-        void ActivateProfile([In] ref Guid cat, [In] short langid,
-            [In] ref Guid clsid, [In] ref Guid guidProfile,
-            [In] string sid, [In] int flags);
+        void Register([In] ref Guid rclsid);
+        void Unregister([In] ref Guid rclsid);
+        void AddLanguageProfile([In] ref Guid rclsid, [In] short langid,
+            [In] ref Guid guidProfile, [In, MarshalAs(UnmanagedType.LPWStr)] string pchDesc,
+            [In] int cchDesc, [In, MarshalAs(UnmanagedType.LPWStr)] string pchIconFile,
+            [In] int cchFile, [In] int uIconIndex);
+        void RemoveLanguageProfile([In] ref Guid rclsid, [In] short langid,
+            [In] ref Guid guidProfile);
+        void EnumInputProcessorInfo([Out] out IntPtr ppenum);
+        void GetDefaultLanguageProfile([In] short langid, [In] ref Guid catid,
+            [Out] out Guid pclsid, [Out] out Guid pguidProfile);
+        void SetDefaultLanguageProfile([In] short langid, [In] ref Guid rclsid,
+            [In] ref Guid guidProfiles);
+        void ActivateLanguageProfile([In] ref Guid rclsid, [In] short langid,
+            [In] ref Guid guidProfiles);
     }
 
     public static void ActivateWindInput()
     {
-        ITfInputProcessorProfilesMgr mgr;
-        TF_CreateInputProcessorProfiles(out mgr);
-        Guid cat = new Guid("34645A1A-20CF-4E84-9E2B-19FA7E9D2447"); // GUID_TFCAT_TIP_KEYBOARD
+        ITfInputProcessorProfiles profiles;
+        TF_CreateInputProcessorProfiles(out profiles);
         Guid clsid = new Guid("99C2EE30-5C57-45A2-9C63-FB54B34FD90A");
         Guid profile = new Guid("99C2EE31-5C57-45A2-9C63-FB54B34FD90A");
-        mgr.ActivateProfile(ref cat, 0x0804, ref clsid, ref profile, null, 0);
+        profiles.ActivateLanguageProfile(ref clsid, 0x0804, ref profile);
     }
 }
 "@
@@ -1123,7 +1143,8 @@ def _switch_to_windinput():
         import subprocess
         result = subprocess.run(
             ['powershell', '-NoProfile', '-NonInteractive', '-Command', _PS_SWITCH_TO_WIND],
-            capture_output=True, text=True, timeout=5, windows_hide=True
+            capture_output=True, text=True, timeout=5,
+            creationflags=0x08000000 if sys.platform == 'win32' else 0,  # CREATE_NO_WINDOW
         )
         if result.returncode == 0:
             _ime_switched_to_wind = True
@@ -1189,6 +1210,8 @@ def run_subprocess():
                 result = _handle_mouse_move_click(cmd)
             elif action == "mouse_click":
                 result = _handle_mouse_click(cmd)
+            elif action == "mouse_scroll":
+                result = _handle_mouse_scroll(cmd)
             elif action == "ping":
                 result = {"status": "pong"}
             elif action == "toggle_ime":
@@ -1492,6 +1515,36 @@ def _handle_mouse_click(cmd):
     except Exception as e:
         logger.error("Interception 直接点击失败: %s", e)
         return {"status": "error", "message": f"直接点击失败: {e}"}
+
+
+def _handle_mouse_scroll(cmd):
+    """通过 Interception 驱动在指定位置滚动鼠标滚轮。
+
+    协议:
+      {"action": "mouse_scroll", "x": 500, "y": 300,
+       "direction": "down", "times": 8}
+    """
+    x = int(cmd.get("x", 0))
+    y = int(cmd.get("y", 0))
+    direction = str(cmd.get("direction", "down")).lower()
+    if direction not in ("up", "down"):
+        direction = "down"
+    times = max(1, int(cmd.get("times", 1)))
+
+    if not _mouse_ok:
+        return {"status": "error", "message": "Interception 鼠标驱动不可用"}
+
+    try:
+        _ic_module.move_to(x, y)
+        time.sleep(0.05)
+        for _ in range(times):
+            _ic_module.scroll(direction)
+            time.sleep(0.03)
+        logger.info("鼠标滚动完成: pos=(%d,%d) direction=%s times=%d", x, y, direction, times)
+        return {"status": "ok", "method": "interception_scroll"}
+    except Exception as e:
+        logger.error("Interception 滚动失败: %s", e)
+        return {"status": "error", "message": f"鼠标滚动失败: {e}"}
 
 
 def _write_result(result):

@@ -23,6 +23,13 @@ class RateLimiter:
         self.night_start = config.get("night_start", "23:00")
         self.night_end = config.get("night_end", "08:00")
         self.reply_rate = config.get("reply_rate", 0.95)
+        # 保存全局默认值，平台级覆盖结束后可以还原
+        self._base_limits = {
+            "hourly_max": self.hourly_max,
+            "daily_max": self.daily_max,
+            "cooldown_after_reply": self.cooldown_seconds,
+            "reply_rate": self.reply_rate,
+        }
 
         self._lock = threading.Lock()
         self._message_locked = False
@@ -73,6 +80,31 @@ class RateLimiter:
                 return False, "概率跳过"
 
             return True, "ok"
+
+    def update_base_limits(self, hourly_max, daily_max,
+                           cooldown_after_reply, reply_rate):
+        """全局频率设置更新后，同步更新“默认值”，避免平台切换时回退到旧值。"""
+        with self._lock:
+            self._base_limits = {
+                "hourly_max": int(hourly_max),
+                "daily_max": int(daily_max),
+                "cooldown_after_reply": int(cooldown_after_reply),
+                "reply_rate": float(reply_rate),
+            }
+
+    def apply_overrides(self, cfg=None):
+        """应用平台级频率限制；cfg 为空时还原全局默认值。"""
+        cfg = cfg or {}
+        with self._lock:
+            base = self._base_limits
+            self.hourly_max = int(cfg.get("hourly_max", base["hourly_max"]))
+            self.daily_max = int(cfg.get("daily_max", base["daily_max"]))
+            self.cooldown_seconds = int(cfg.get(
+                "cooldown_after_reply", base["cooldown_after_reply"]))
+            self.reply_rate = float(cfg.get("reply_rate", base["reply_rate"]))
+        logger.info("频率限制已应用: 每小时 %d / 每天 %d / 回复率 %.2f / 冷却 %ds",
+                    self.hourly_max, self.daily_max, self.reply_rate,
+                    self.cooldown_seconds)
 
     def _is_night_time(self):
         """判断当前是否在深夜时段"""

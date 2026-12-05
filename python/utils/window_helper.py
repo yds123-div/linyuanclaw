@@ -9,6 +9,7 @@
 import ctypes
 import logging
 import random
+import re
 import time
 from ctypes import c_long, wintypes
 
@@ -26,6 +27,7 @@ TARGET_WINDOW_CLASSES = [
 
 # Windows 常量
 SW_RESTORE = 9
+SW_SHOW = 5
 SW_SHOWMINIMIZED = 2
 SW_SHOWMAXIMIZED = 3
 SW_SHOWNORMAL = 1
@@ -78,6 +80,8 @@ class WindowHelper:
         # ====== 自定义窗口区域（可视化框选）======
         # 非空时优先使用用户框选的区域，覆盖默认锚点计算
         self._custom_regions = None  # dict or None
+        # 框选时的窗口尺寸；运行中按“当前尺寸 / 框选时尺寸”缩放
+        self._custom_base_size = None  # {"w": int, "h": int} or None
         # ====== 自定义目标窗口标识（可视化框选时锁定）======
         # 非空时 find_im_window() 用这个类名/标题查找，不再写死微信
         self._custom_window_class = None   # 窗口类名，如 "Qt51514QWindowIcon"
@@ -196,6 +200,15 @@ class WindowHelper:
         self.user32.EnumChildWindows(hwnd, enum_cb, 0)
         return found[0]
 
+    def _normalize_window_title(self, title):
+        """归一化窗口标题：去掉前导未读数、浏览器后缀和零宽字符。"""
+        t = (title or "").replace("​", "").strip()
+        t = re.sub(r"^\(\d+\)\s*", "", t)
+        for suffix in (" - Microsoft Edge", " - Google Chrome", " - Microsoft​ Edge"):
+            if t.endswith(suffix):
+                t = t[: -len(suffix)].strip()
+        return t.lower()
+
     def _score_window(self, candidate, fg_hwnd):
         score = 0
 
@@ -212,6 +225,18 @@ class WindowHelper:
         # 标题是"Weixin" → 辅助窗口，大幅扣分
         elif candidate["title"] == "Weixin":
             score -= 200
+
+        # ★ 自定义平台：优先匹配框选时锁定的标题/类名
+        if self._custom_window_title:
+            cur = self._normalize_window_title(candidate["title"])
+            want = self._normalize_window_title(self._custom_window_title)
+            if cur and want:
+                if cur == want:
+                    score += 220
+                elif want in cur:
+                    score += 160
+        if self._custom_window_class and candidate.get("class_name") == self._custom_window_class:
+            score += 40
 
         # ★ 正常尺寸（WINDOWPLACEMENT 中的 rcNormalPosition）
         # 最小化时当前尺寸很小，但正常尺寸仍然大 → 说明是主窗口
@@ -599,18 +624,23 @@ class WindowHelper:
         return scale
 
     def _detect_dpi_scale(self, hwnd):
-        """通过窗口正常尺寸反推 DPI 缩放比例
+        """检测 DPI 缩放比例
 
-        原理：微信窗口在 100% 缩放下默认大小约 761×616，
-        如果系统缩放为 150%，窗口实际逻辑尺寸约为 761×1.5 = 1141 宽。
-        通过实际尺寸 / 基准尺寸计算缩放比例，然后对齐到标准档位。
-
-        优点：
-        - 不需要 DPI 感知声明
-        - 不依赖注册表或系统 API（避免被 DPI 虚拟化欺骗）
-        - 全 Windows 版本兼容（只需 GetWindowRect）
-        - 单一数据源，无歧义
+        进程已声明 DPI 感知时，优先直接查询 GetDpiForWindow（最准确）。
+        未声明感知的环境回退到「窗口尺寸反推」的启发式，兼容旧行为。
         """
+        # 直接向系统查询（仅当本进程已 DPI 感知时结果才可信）
+        try:
+            awareness = ctypes.c_int(0)
+            ctypes.windll.shcore.GetProcessDpiAwareness(None, ctypes.byref(awareness))
+            get_dpi = getattr(self.user32, "GetDpiForWindow", None)
+            if awareness.value != 0 and get_dpi:
+                dpi = get_dpi(hwnd)
+                if dpi:
+                    return dpi / 96.0
+        except Exception:
+            pass
+
         try:
             # 优先使用 WINDOWPLACEMENT 的正常尺寸（不受最小化/最大化影响）
             placement = self._get_window_placement(hwnd)
@@ -664,24 +694,44 @@ class WindowHelper:
 
     # ====== 自定义窗口区域（可视化框选）======
 
-    def set_custom_regions(self, regions):
+    def set_custom_regions(self, regions, base_size=None):
         """设置自定义窗口区域
 
         Args:
             regions: dict or None
                 {
                     "contact_list": {"x": 68, "y": 41, "w": 163, "h": 563},
-                    "chat_area": {"x": 236, "y": 31, "w": 517, "h": 461},
                     ...
                 }
                 坐标为相对于窗口左上角的偏移量。
-                传 None 清除自定义区域，回退到默认锚点模式。
+            base_size: 框选时的窗口尺寸 {"w": int, "h": int}
+                       运行时按“当前尺寸 / base_size”缩放区域。
+                       为空时回退到旧的 761×616 基准。
+           传 None 清除自定义区域，回退到默认锚点模式。
         """
         self._custom_regions = regions
+        self._custom_base_size = base_size if regions else None
         if regions:
-            logger.info("自定义窗口区域已启用: %d 个区域", len(regions))
+            logger.info("自定义窗口区域已启用: %d 个区域, 基准尺寸=%s",
+                        len(regions), self._custom_base_size)
         else:
             logger.info("自定义窗口区域已清除，回退到默认锚点模式")
+
+    def _custom_scale(self, hwnd=None):
+        """返回自定义区域的 (scale_x, scale_y)。
+
+        以框选时的窗口尺寸为基准；没有保存尺寸时保持旧行为（761×616）。
+        """
+        win_w, win_h = self.get_window_size(hwnd)
+        base = self._custom_base_size or {}
+        base_w = int(base.get("w") or self._BASE_WIN_W) or self._BASE_WIN_W
+        base_h = int(base.get("h") or self._BASE_WIN_H) or self._BASE_WIN_H
+        scale_x = win_w / base_w if base_w > 0 else 1.0
+        scale_y = win_h / base_h if base_h > 0 else 1.0
+        return scale_x, scale_y
+
+    def get_custom_base_size(self):
+        return dict(self._custom_base_size) if self._custom_base_size else None
 
     def set_custom_window(self, class_name=None, title=None):
         """设置自定义目标窗口标识
@@ -737,10 +787,8 @@ class WindowHelper:
         win_w = win_right - win_left
         win_h = win_bottom - win_top
 
-        # 按窗口实际尺寸与基准尺寸的比例缩放偏移量和大小
-        # 这样用户拖大/缩小窗口时，区域跟着等比例变化
-        scale_x = win_w / self._BASE_WIN_W if self._BASE_WIN_W > 0 else 1.0
-        scale_y = win_h / self._BASE_WIN_H if self._BASE_WIN_H > 0 else 1.0
+        # 按当前窗口尺寸与框选时尺寸的比例缩放偏移量和大小
+        scale_x, scale_y = self._custom_scale(hwnd)
 
         x = win_left + int(region["x"] * scale_x)
         y = win_top + int(region["y"] * scale_y)
@@ -969,9 +1017,7 @@ class WindowHelper:
             if not win_rect:
                 return None
 
-            win_w, win_h = self.get_window_size(hwnd)
-            scale_x = win_w / self._BASE_WIN_W if self._BASE_WIN_W > 0 else 1.0
-            scale_y = win_h / self._BASE_WIN_H if self._BASE_WIN_H > 0 else 1.0
+            scale_x, scale_y = self._custom_scale(hwnd)
 
             # 框选区域在窗口中的实际像素位置（缩放后）
             region_x = int(region["x"] * scale_x)
@@ -1032,7 +1078,7 @@ class WindowHelper:
 
             if crop and chat_rect and win_rect:
                 win_w, win_h = self.get_window_size(hwnd)
-                scale_x = win_w / self._BASE_WIN_W if self._BASE_WIN_W > 0 else 1.0
+                scale_x, _scale_y = self._custom_scale(hwnd)
 
                 # 聊天区左边相对窗口的偏移（缩放后的实际像素）
                 chat_left_in_win = chat_rect[0] - win_rect[0]
@@ -1097,12 +1143,13 @@ class WindowHelper:
             # 需要转换为相对于聊天截图的坐标
             chat_rect = self.get_chat_area_rect(hwnd)
             if chat_rect:
-                rel_y = int(region["y"] * (self.get_window_size(hwnd)[1] / self._BASE_WIN_H)) - (chat_rect[1] - self.get_window_rect(hwnd)[1])
-                rel_x = int(region["x"] * (self.get_window_size(hwnd)[0] / self._BASE_WIN_W)) - (chat_rect[0] - self.get_window_rect(hwnd)[0])
+                scale_x, scale_y = self._custom_scale(hwnd)
+                rel_y = int(region["y"] * scale_y) - (chat_rect[1] - self.get_window_rect(hwnd)[1])
+                rel_x = int(region["x"] * scale_x) - (chat_rect[0] - self.get_window_rect(hwnd)[0])
                 return {
                     "top": max(0, rel_y),
-                    "height": int(region["h"] * (self.get_window_size(hwnd)[1] / self._BASE_WIN_H)),
-                    "width": int(region["w"] * (self.get_window_size(hwnd)[0] / self._BASE_WIN_W)),
+                    "height": int(region["h"] * scale_y),
+                    "width": int(region["w"] * scale_x),
                 }
 
         # 默认值
@@ -1128,8 +1175,9 @@ class WindowHelper:
             contact_rect = self.get_contact_list_rect(hwnd)
             if contact_rect:
                 # 框选的是红点在联系人列表内的 X 范围
-                rel_x = int(region["x"] * (self.get_window_size(hwnd)[0] / self._BASE_WIN_W)) - (contact_rect[0] - self.get_window_rect(hwnd)[0])
-                rel_w = int(region["w"] * (self.get_window_size(hwnd)[0] / self._BASE_WIN_W))
+                scale_x, _scale_y = self._custom_scale(hwnd)
+                rel_x = int(region["x"] * scale_x) - (contact_rect[0] - self.get_window_rect(hwnd)[0])
+                rel_w = int(region["w"] * scale_x)
                 return {"left": max(0, rel_x), "right": rel_x + rel_w}
 
         # 默认值

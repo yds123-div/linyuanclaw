@@ -3182,6 +3182,31 @@ window.__sendSms = async function() {
   }
 
   async function init() {
+    // ===== 本地开发模式：后端未配置授权服务器时跳过登录 =====
+    // 仅当后端确认「源码运行 + 未配置 LYCLAW_AUTH_SERVER」时生效；
+    // 打包版和已配置授权服务器的环境不受影响。
+    try {
+      const stRes = await fetch(LOCAL_BACKEND + '/api/auth/config-status', {
+        signal: AbortSignal.timeout(2000)
+      });
+      const st = await stRes.json();
+      if (st && st.dev === true && st.configured === false) {
+        console.log('[Auth] Auth server not configured (local dev), skipping login');
+        // 本地开发环境没有授权服务器，默认给 Pro 权限，方便调试 Pro 功能。
+        // 注意：这只是本地开发绕过，不是真实授权。
+        try {
+          const _info = getUserInfo();
+          if (!_info.feature_tier) {
+            _info.feature_tier = 'premium';
+            localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(_info));
+          }
+        } catch (_) { /* 忽略存储异常 */ }
+        _appendAuditLog('auth_skip_local_dev', {});
+        removeLoginOverlay();
+        return;
+      }
+    } catch (_) { /* 状态接口不可用时走原登录流程 */ }
+
     // 检查强制退出标记（防止退出后 auto-login 又自动登录）
     if (sessionStorage.getItem('linyuanclaw_force_logout')) {
       sessionStorage.removeItem('linyuanclaw_force_logout');

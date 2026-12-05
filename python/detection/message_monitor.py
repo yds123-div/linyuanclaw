@@ -168,9 +168,13 @@ class MessageMonitor:
       - 同一时间只有一个 process_message 在执行（通过 G.processing 锁保证）
     """
 
-    def __init__(self, poll_interval_ms=1000, handle_threshold=8):
+    def __init__(self, poll_interval_ms=1000, handle_threshold=8,
+                 detection_method="handlecount", unread_poll_interval_ms=10000):
         self.poll_interval_ms = poll_interval_ms
         self.handle_threshold = handle_threshold
+        self.detection_method = detection_method or "handlecount"
+        self.unread_poll_interval_ms = int(unread_poll_interval_ms or 10000)
+        self._unread_poller = None
         self._running = False
         self._paused = False
         self._callback = None
@@ -251,13 +255,35 @@ class MessageMonitor:
 
     # ====== 公开接口 ======
 
+    def set_detection_method(self, method, unread_poll_interval_ms=None):
+        """切换检测方式：handlecount / unread_poll。"""
+        method = method or "handlecount"
+        self.detection_method = method
+        if unread_poll_interval_ms:
+            self.unread_poll_interval_ms = int(unread_poll_interval_ms)
+        if self._unread_poller:
+            self._unread_poller.interval_ms = max(1000, int(self.unread_poll_interval_ms))
+        logger.info("消息检测方式: %s (未读轮询间隔 %dms)",
+                    self.detection_method, self.unread_poll_interval_ms)
+
     def start(self, callback):
-        """启动多窗口监控"""
+        """启动监控"""
         if self._running:
             return
         self._callback = callback
         self._running = True
         self._paused = False
+
+        if self.detection_method == "unread_poll":
+            from detection.unread_poller import UnreadPoller
+            self._unread_poller = UnreadPoller(
+                interval_ms=self.unread_poll_interval_ms,
+                callback=callback,
+            )
+            self._unread_poller.start()
+            logger.info("未读角标轮询监控已启动 (间隔 %dms)",
+                        self.unread_poll_interval_ms)
+            return
 
         # 首次扫描+启动所有窗口监控
         self._sync_monitors()
@@ -272,6 +298,9 @@ class MessageMonitor:
     def stop(self):
         """停止所有监控"""
         self._running = False
+        if self._unread_poller:
+            self._unread_poller.stop()
+            self._unread_poller = None
         with self._monitors_lock:
             for mon in self._monitors.values():
                 mon.stop()
@@ -288,7 +317,14 @@ class MessageMonitor:
     def is_running(self):
         return self._running
 
+    def get_last_scan(self):
+        if self._unread_poller is not None:
+            return self._unread_poller.get_last_scan()
+        return {}
+
     def is_paused(self):
+        if self._unread_poller is not None:
+            return self._unread_poller.is_paused()
         return self._paused
 
     def pause(self, hwnd=None):
@@ -297,6 +333,11 @@ class MessageMonitor:
         Args:
             hwnd: 要暂停的窗口句柄。为 None 或 0 时暂停所有（兼容旧行为）
         """
+        if self._unread_poller is not None:
+            self._paused = True
+            self._unread_poller.pause()
+            return
+
         if not hwnd:
             # 兼容旧代码：无 hwnd 参数时暂停所有
             self._paused = True
@@ -322,6 +363,11 @@ class MessageMonitor:
         Args:
             hwnd: 要恢复的窗口句柄。为 None 或 0 时恢复所有（兼容旧行为）
         """
+        if self._unread_poller is not None:
+            self._paused = False
+            self._unread_poller.resume()
+            return
+
         if not hwnd:
             # 兼容旧代码：无 hwnd 参数时恢复所有
             self._paused = False
@@ -386,6 +432,9 @@ class MessageMonitor:
     def reset(self):
         """重置所有计数"""
         self.total_detected = 0
+        if self._unread_poller is not None:
+            self._unread_poller.reset()
+            return
         with self._monitors_lock:
             for mon in self._monitors.values():
                 mon.total_detected = 0

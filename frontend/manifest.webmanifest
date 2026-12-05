@@ -1,0 +1,26 @@
+{
+  "name": "Lin渊Claw 手机遥控",
+  "short_name": "Lin渊Claw",
+  "description": "同一 WiFi 下远程查看自动回复状态、人工接管和代发消息",
+  "start_url": "/mobile.html",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/assets/mobile-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/mobile-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
