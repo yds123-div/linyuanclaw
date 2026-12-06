@@ -29,6 +29,7 @@ ALL_MODULES = [
     "ai/chat_modes.py",
     "ai/human_transfer.py",
     "ai/knowledge_base.py",
+    "ai/script_lookup.py",
     "ai/token_stats_storage.py",
     # ====== rpa 子模块 ======
     "rpa/executor.py",

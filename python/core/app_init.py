@@ -34,7 +34,13 @@ DEFAULT_CONFIG = {
     "input_mode": "mixed", "reply_language": "auto",
     "english_paste_threshold": 70, "max_chinese_reply_len": 100, "max_english_reply_len": 200,
     "product_recommend_enabled": False, "products": [],
-    "knowledge_base_enabled": False, "auto_fetch_contact_id": False,
+    # ====== 恋爱话术库参考（凭据见 config/script_lookup.json，不入库）======
+    "script_lookup_enabled": False,
+    "script_lookup_max_results": 3,
+    "script_lookup_timeout": 5,
+    "script_lookup_apply_group": False,
+    "script_lookup_cache_ttl": 300,
+    "auto_fetch_contact_id": False,
     "recheck_after_reply": True, "temperature": 0.5,
     "chat_button_fallback": True, "enable_group_reply": True,
     "dpi_scale": "auto",  # DPI 缩放模式：auto=自动检测, 1.0/1.25/1.5/1.75/2.0=手动指定

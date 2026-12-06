@@ -116,7 +116,7 @@ hiddenimports.extend([
     'api.auth_middleware',
     'ai', 'ai.vision_analyzer', 'ai.reply_generator', 'ai.chat_memory',
     'ai.human_transfer', 'ai.chat_modes', 'ai.knowledge_base',
-    'ai.token_stats_storage',
+    'ai.script_lookup', 'ai.token_stats_storage',
     'detection', 'detection.message_monitor', 'detection.red_dot_detector',
     'detection.rate_limiter', 'detection.bubble_verifier',
     'detection.debug_recorder',

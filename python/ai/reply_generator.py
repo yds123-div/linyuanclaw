@@ -34,6 +34,47 @@ from ai.chat_modes import get_mode_system_prompt_addon, build_mode_context
 from ai.token_stats_storage import get_current_stats, add_tokens as _add_chat_tokens
 
 
+def _build_knowledge_reference(messages, is_group: bool = False) -> str:
+    """按当前激活模式绑定的知识库检索参考资料。
+
+    知识库只在模式绑定文件、且当前是私聊时生效；
+    检索/索引异常时回退到所绑文件的全文截断，绝不阻断回复。
+    """
+    try:
+        from ai.chat_modes import get_active_knowledge_files
+        from ai.knowledge_retrieval import retrieve_for_mode
+        files = get_active_knowledge_files()
+        if not files:
+            return ""
+        return retrieve_for_mode(messages, is_group=is_group, filenames=files)
+    except Exception as e:
+        logger.error("知识库检索失败，回退全文: %s", e)
+        try:
+            from ai.chat_modes import get_active_knowledge_files
+            from ai.knowledge_retrieval import fallback_content
+            files = get_active_knowledge_files()
+            text = fallback_content(files)
+            if text:
+                logger.info("知识库全文回退已注入，长度: %d 字符", len(text))
+            return text
+        except Exception as e2:
+            logger.error("知识库全文回退失败: %s", e2)
+            return ""
+
+
+def _build_script_reference(messages, is_group: bool = False) -> str:
+    """按对方最新消息检索恋爱话术库，生成参考片段。
+
+    失败开放：未配置、超时或接口异常时返回空串，绝不阻断自动回复。
+    """
+    try:
+        from ai.script_lookup import build_reference_text
+        return build_reference_text(messages, is_group=is_group)
+    except Exception as e:
+        logger.warning("话术库检索失败，已跳过: %s", e)
+        return ""
+
+
 def get_chat_token_stats() -> dict:
     stats = get_current_stats()
     return {
@@ -141,7 +182,6 @@ def generate_reply(
     reply_language: str = "chinese",
     product_recommend_enabled: bool = False,
     products: Optional[List[Dict]] = None,
-    knowledge_base_enabled: bool = False,
     max_chinese_reply_len: int = 2000,
     max_english_reply_len: int = 3000,
     is_group: bool = False,
@@ -292,31 +332,24 @@ def generate_reply(
         )
         logger.info("产品智能推荐已注入，共 %d 个产品", len(products))
 
-    # 知识库内容注入
-    _kb_triggered = False
-    if knowledge_base_enabled:
-        try:
-            from ai.knowledge_base import get_all_content as _kb_get_all
-            _kb_text = _kb_get_all()
-            if _kb_text:
-                _kb_triggered = True
-                # 限制注入长度，避免超出 Token 上限
-                _kb_max_chars = 4000
-                if len(_kb_text) > _kb_max_chars:
-                    _kb_text = _kb_text[:_kb_max_chars] + "\n\n...（知识库内容过长，已截断）"
-                user_parts.append(
-                    "【你的知识库】以下是你的专业知识资料，当客户问到相关问题时请参考回答。如果客户没有问到相关话题，不要主动提及这些内容：\n"
-                    + _kb_text
-                )
-                logger.info("知识库内容已注入，长度: %d 字符", len(_kb_text))
-        except Exception as e:
-            logger.error("知识库内容注入失败: %s", e)
+    # 知识库内容注入（仅私聊 + 模式绑定生效）
+    _kb_text = _build_knowledge_reference(messages, is_group=is_group)
+    _kb_triggered = bool(_kb_text)
+    if _kb_text:
+        user_parts.append(_kb_text)
+
+    # 恋爱话术库参考（按对方最新消息检索，默认仅私聊）
+    _script_text = _build_script_reference(messages, is_group=is_group)
+    _script_triggered = bool(_script_text)
+    if _script_text:
+        user_parts.append(_script_text)
 
     _final_user_msg = "\n\n".join(user_parts)
-    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s",
+    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s, 话术库: %s",
                 len(_final_user_msg), reply_language, _auto_detected_lang or "无",
                 "触发" if _product_triggered else "未触发",
-                "触发" if _kb_triggered else "未触发")
+                "触发" if _kb_triggered else "未触发",
+                "触发" if _script_triggered else "未触发")
 
     payload = {
         "model": model or "qwen-plus",
@@ -503,6 +536,7 @@ def generate_unified_reply(
     base_url: Optional[str] = None,
     system_prompt: Optional[str] = None,
     contact_name: Optional[str] = None,
+    messages: Optional[List[Dict[str, str]]] = None,
     enable_memory: bool = True,
     memory_max_context: int = 50,
     reply_language: str = "chinese",
@@ -514,7 +548,6 @@ def generate_unified_reply(
     max_english_reply_len: int = 3000,
     product_recommend_enabled: bool = False,
     products: Optional[List[Dict]] = None,
-    knowledge_base_enabled: bool = False,
     banned_words: Optional[List[str]] = None,
     banned_words_mode: str = "exact",
     banned_words_action: str = "star",
@@ -599,16 +632,15 @@ def generate_unified_reply(
             + "\n".join(_product_lines)
         )
 
-    # 知识库
-    if knowledge_base_enabled:
-        try:
-            from ai.knowledge_base import get_all_content as _kb_get_all
-            _kb_text = _kb_get_all()
-            if _kb_text:
-                _kb_text = _kb_text[:4000]
-                user_text_parts.append("【你的知识库】客户问到相关问题时参考回答：\n" + _kb_text)
-        except Exception:
-            pass
+    # 知识库（仅私聊 + 模式绑定生效；messages 来自识别阶段的 OCR 文本）
+    _kb_text = _build_knowledge_reference(messages or [], is_group=is_group)
+    if _kb_text:
+        user_text_parts.append(_kb_text)
+
+    # 恋爱话术库参考（按对方最新消息检索，默认仅私聊）
+    _script_text = _build_script_reference(messages or [], is_group=is_group)
+    if _script_text:
+        user_text_parts.append(_script_text)
 
     user_content = [
         {"type": "text", "text": "\n\n".join(user_text_parts)},

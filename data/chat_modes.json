@@ -1,12 +1,24 @@
 {
   "modes": {
     "日常聊天": {
-      "name": "日常聊天"
+      "name": "日常聊天",
+      "knowledge_files": []
     },
     "客服模式": {
-      "name": "客服模式"
+      "name": "客服模式",
+      "knowledge_files": []
+    },
+    "撩妹模式": {
+      "name": "撩妹模式",
+      "description": "一对一聊天，参考话术库",
+      "system_prompt_addon": "",
+      "context": "",
+      "enabled": true,
+      "knowledge_files": [
+        "型男撩妹套路话术.docx"
+      ]
     }
   },
   "active_mode": "",
-  "mode_enabled": false
+  "mode_enabled": true
 }

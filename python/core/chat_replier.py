@@ -39,7 +39,8 @@ def _is_web_config(c: dict) -> bool:
     )
 
 
-def _send_fixed_reply(c: dict, contact_name: str, text: str, is_group: bool = False):
+def _send_fixed_reply(c: dict, contact_name: str, text: str, is_group: bool = False,
+                      save_memory: bool = True):
     """发送一条固定兜底回复（不走 AI 生成）。"""
     _vk, _vm, _vu = get_active_model_config(c, "vision")
     ok = G.rpa_executor.send_message(
@@ -55,7 +56,7 @@ def _send_fixed_reply(c: dict, contact_name: str, text: str, is_group: bool = Fa
     )
     if ok:
         G.rate_limiter.record_reply()
-        if c.get("enable_memory", True) and contact_name:
+        if save_memory and c.get("enable_memory", True) and contact_name:
             _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
             add_message_with_translation(
                 contact_name, "self", text,
@@ -126,6 +127,7 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 is_group=is_group,
                 my_name=c.get("my_display_name", ""),
                 group_member_count=group_member_count,
+                messages=messages,
             )
             if not _unified_result or not _unified_result.get("reply"):
                 G.logger.warning("全模态统一调用未生成回复")
@@ -145,7 +147,6 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 reply_language=c.get("reply_language", "chinese"),
                 product_recommend_enabled=c.get("product_recommend_enabled", False),
                 products=c.get("products", []),
-                knowledge_base_enabled=c.get("knowledge_base_enabled", False),
                 max_chinese_reply_len=c.get("max_chinese_reply_len", 2000),
                 max_english_reply_len=c.get("max_english_reply_len", 3000),
                 is_group=is_group,
@@ -359,7 +360,8 @@ def process_message():
                         _save_messages(c, contact_name, messages, is_group=False)
                     _fb_ok = _send_fixed_reply(
                         c, contact_name,
-                        "我这会儿不方便听语音，打字跟我说吧～")
+                        "我这会儿不方便听语音，打字跟我说吧～",
+                        save_memory=False)
                     if _fb_ok:
                         _cooldown.record_replied(_unread_key)
                         _WEB_LAST_OTHER_SIG[contact_name] = web_other_signature(messages)
@@ -916,7 +918,7 @@ def on_message_detected(handle_diff, hwnd=0, pid=0):
 
 
 def _handle_unified_mode(c: dict, contact_name=None, is_group=False,
-                         my_name="", group_member_count=0):
+                         my_name="", group_member_count=0, messages=None):
     """全模态统一模式：截图 → 一次API调用完成识别+回复
 
     Args:
@@ -984,6 +986,7 @@ def _handle_unified_mode(c: dict, contact_name=None, is_group=False,
             base_url=_multi_url,
             system_prompt=_sp,
             contact_name=contact_name,
+            messages=messages,
             enable_memory=c.get("enable_memory", True),
             memory_max_context=c.get("memory_max_context", 50),
             reply_language=c.get("reply_language", "chinese"),
@@ -995,7 +998,6 @@ def _handle_unified_mode(c: dict, contact_name=None, is_group=False,
             max_english_reply_len=c.get("max_english_reply_len", 3000),
             product_recommend_enabled=c.get("product_recommend_enabled", False),
             products=c.get("products", []),
-            knowledge_base_enabled=c.get("knowledge_base_enabled", False),
             banned_words=c.get("banned_words", []) if c.get("banned_words_enabled", False) else [],
             banned_words_mode=c.get("banned_words_mode", "exact"),
             banned_words_action=c.get("banned_words_action", "star"),

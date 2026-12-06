@@ -1705,6 +1705,13 @@ input[type="range"]::-moz-range-thumb{
                         <div class="form-group"><label class="label" data-i18n="settings.mode_desc">模式说明</label><input class="input" id="modeDesc" data-i18n-placeholder="settings.mode_desc_placeholder" placeholder="简述此模式的用途" maxlength="100"></div>
                         <div class="form-group full"><label class="label" data-i18n="settings.mode_system_addon">AI 角色附加提示</label><textarea class="textarea" id="modeSystemAddon" rows="2" data-i18n-placeholder="settings.mode_system_addon_placeholder" placeholder="告诉AI在这种模式下应该扮演什么角色、用什么语气回复" maxlength="600"></textarea></div>
                         <div class="form-group full"><label class="label" data-i18n="settings.mode_context">参考资料 / 上下文</label><textarea class="textarea" id="modeContext" rows="4" data-i18n-placeholder="settings.mode_context_placeholder" placeholder="在此输入该模式需要的参考资料，如产品信息、价格表、常见问题答案等。AI 回复时会参考这些内容。" maxlength="3000"></textarea></div>
+                        <div class="form-group full">
+                          <label class="label" data-i18n="settings.mode_knowledge">知识库（仅私聊生效）</label>
+                          <div id="modeKnowledgeFiles" style="display:flex;flex-direction:column;gap:6px;font-size:12px;opacity:.85;">
+                            <span style="opacity:.5;">加载中...</span>
+                          </div>
+                          <div style="font-size:11px;opacity:.5;margin-top:4px;" data-i18n="settings.mode_knowledge_hint">勾选后，只有该模式激活时才会检索这些文件；群聊不生效。</div>
+                        </div>
                       </div>
                       <div style="display:flex;gap:8px;margin-top:12px;">
                         <button id="saveModeBtn" class="glass-btn primary" onclick="saveModeEdit()" data-i18n="common.save">保存</button>
@@ -2015,10 +2022,7 @@ input[type="range"]::-moz-range-thumb{
                     <div class="form-grid">
                       <div class="form-group" style="grid-column:1/-1;">
                         <label class="label" data-i18n="settings.kb">知识库</label>
-                        <div class="section-subtitle" style="margin-bottom:8px;font-size:11px;opacity:.7;" data-i18n="settings.kb_desc">上传 PDF、Word、TXT 等文件，AI 回复客户时自动参考其中的内容。适合产品手册、常见问题、业务规则等专业知识。上传后会自动提取文本，不需要手动整理。</div>
-                        <div class="checkbox-row" style="margin-bottom:8px;">
-                          <label class="switch"><input type="checkbox" id="kbEnabled"> <span data-i18n="settings.enable_kb">启用知识库</span></label>
-                        </div>
+                        <div class="section-subtitle" style="margin-bottom:8px;font-size:11px;opacity:.7;" data-i18n="settings.kb_desc">上传 PDF、Word、TXT 等文件，AI 回复时按当前聊天检索相关章节。知识库不再全局生效：请在「聊天模式」里勾选文件，只有该模式激活时才会参考（仅私聊）。</div>
                         <button class="glass-btn" style="padding:6px 14px;font-size:12px;" onclick="openKBModal()" data-i18n="settings.manage_kb">📚 管理知识库</button>
                         <div id="kbStats" style="margin-top:8px;font-size:11px;opacity:.6;"></div>
                       </div>
@@ -2392,6 +2396,18 @@ input[type="range"]::-moz-range-thumb{
               <input type="file" id="kbFileInput" accept=".pdf,.docx,.txt,.md,.csv,.json,.text" multiple style="display:none;" onchange="handleKBFiles(this.files)">
               <div style="font-size:12px;opacity:.5;margin-bottom:8px;" id="kbTotalInfo"></div>
               <div id="kbFileList" style="flex:1;overflow-y:auto;min-height:0;"></div>
+              <div style="border-top:1px solid rgba(255,255,255,.1);margin-top:12px;padding-top:10px;">
+                <div style="font-size:13px;font-weight:600;margin-bottom:8px;" data-i18n="modal.kb_test">测试检索</div>
+                <div style="display:flex;gap:8px;">
+                  <input class="input" id="kbTestQuery" style="flex:1;" data-i18n-placeholder="modal.kb_test_placeholder" placeholder="输入一句对方可能说的话，如：你在干嘛呢" onkeydown="if(event.key==='Enter')runKBTest()">
+                  <button class="glass-btn primary" style="padding:6px 14px;font-size:12px;" onclick="runKBTest()" data-i18n="modal.kb_test_btn">检索</button>
+                </div>
+                <div id="kbTestResults" style="margin-top:8px;max-height:200px;overflow-y:auto;font-size:12px;"></div>
+                <details style="margin-top:8px;">
+                  <summary style="cursor:pointer;font-size:12px;opacity:.7;" onclick="loadKBSections()" data-i18n="modal.kb_sections">查看章节目录</summary>
+                  <div id="kbSectionList" style="margin-top:6px;max-height:180px;overflow-y:auto;font-size:12px;opacity:.85;"></div>
+                </details>
+              </div>
             </div>
           </div>
 
@@ -4294,7 +4310,6 @@ function applyConfig(config){
   if($("temperature")) $("temperature").value=config.temperature!==undefined?config.temperature:0.5;
   $("productRecommendEnabled").checked=!!config.product_recommend_enabled;
   _products = config.products || [];
-  if($("kbEnabled")) $("kbEnabled").checked=!!config.knowledge_base_enabled;
   var thBox=$("fg-mixedThreshold");
   if(thBox) thBox.style.display=(config.input_mode==="mixed")?"":"none";
   var engThBox=$("fg-englishPasteThreshold");
@@ -4687,7 +4702,7 @@ function switchModelMode(mode) {
 // ============================================================
 //  Chat Modes
 // ============================================================
-const _modeState={currentMode:'',editingMode:'',modes:{}};
+const _modeState={currentMode:'',editingMode:'',modes:{},kbFiles:[]};
 
 async function loadModes(){
   const r=await apiGet('/api/modes');
@@ -4824,18 +4839,50 @@ async function switchMode(name){
   showToast(name?`已切换到「${name}」模式`:'已切换到日常聊天模式','success');
 }
 
-function openAddModeDialog(){
+async function ensureKBChoices(){
+  if(_modeState.kbFiles && _modeState.kbFiles.length) return _modeState.kbFiles;
+  const d=await apiGet('/api/knowledge/list');
+  _modeState.kbFiles=(d&&d.files)||[];
+  return _modeState.kbFiles;
+}
+
+function renderModeKnowledgeFiles(selected){
+  const box=$('modeKnowledgeFiles');if(!box)return;
+  selected=selected||[];
+  const files=_modeState.kbFiles||[];
+  if(!files.length){
+    box.innerHTML='<span style="opacity:.5;">知识库为空，请先在「知识库」里上传文件</span>';
+    return;
+  }
+  box.innerHTML=files.map(function(f){
+    const name=f.filename||'';
+    const checked=selected.indexOf(name)>=0?' checked':'';
+    return '<label style="display:flex;align-items:center;gap:6px;cursor:pointer;">'
+      +'<input type="checkbox" class="mode-kb-file" value="'+escapeAttr(name)+'"'+checked+'>'
+      +'<span>'+escapeHtml(f.original_name||name)+'</span>'
+      +'<span style="opacity:.45;">'+(f.indexed?(f.chunk_count||0)+' 块':'未建索引')+'</span></label>';
+  }).join('');
+}
+
+function collectModeKnowledgeFiles(){
+  return Array.prototype.slice.call(document.querySelectorAll('.mode-kb-file:checked')).map(function(el){return el.value;});
+}
+
+async function openAddModeDialog(){
   if(!(typeof window.__authIsPremium==='function' && window.__authIsPremium())){showToast(window.I18N.t('toast.mode_premium_only'),'warning');return;}
   _modeState.editingMode='';
   $('modeName').value='';
   $('modeDesc').value='';
   $('modeSystemAddon').value='';
   $('modeContext').value='';
+  $('modeKnowledgeFiles').innerHTML='<span style="opacity:.5;">加载中...</span>';
   $('modeEditTitle').textContent='新增模式';
   $('modeEditArea').style.display='block';
+  await ensureKBChoices();
+  renderModeKnowledgeFiles([]);
 }
 
-function openModeEdit(name){
+async function openModeEdit(name){
   if(!(typeof window.__authIsPremium==='function' && window.__authIsPremium())){showToast(window.I18N.t('toast.mode_premium_only'),'warning');return;}
   const m=_modeState.modes[name];if(!m)return;
   _modeState.editingMode=name;
@@ -4843,8 +4890,11 @@ function openModeEdit(name){
   $('modeDesc').value=m.description||'';
   $('modeSystemAddon').value=m.system_prompt_addon||'';
   $('modeContext').value=m.context||'';
+  $('modeKnowledgeFiles').innerHTML='<span style="opacity:.5;">加载中...</span>';
   $('modeEditTitle').textContent=`编辑模式：${name}`;
   $('modeEditArea').style.display='block';
+  await ensureKBChoices();
+  renderModeKnowledgeFiles(m.knowledge_files||[]);
 }
 
 function closeModeEdit(){
@@ -4860,6 +4910,7 @@ async function saveModeEdit(){
     description:$('modeDesc').value.trim(),
     system_prompt_addon:$('modeSystemAddon').value.trim(),
     context:$('modeContext').value.trim(),
+    knowledge_files:collectModeKnowledgeFiles(),
     enabled:true
   };
   if(!payload.name){showToast('模式名称不能为空','error');return;}
@@ -4924,7 +4975,6 @@ function collectConfigPayload(){
     max_english_reply_len:Number($("maxEnglishReplyLen").value)||200,
     temperature:Number($("temperature").value)||0.5,
     product_recommend_enabled:$("productRecommendEnabled").checked,
-    knowledge_base_enabled:$("kbEnabled").checked,
     enable_group_reply:$("enableGroupReply").checked,
     my_display_name:$("myDisplayName").value.trim(),
     group_reply_rate:Number($("groupReplyRate").value)||1,
@@ -6379,10 +6429,13 @@ function openKBModal(){
 }
 function closeKBModal(){ $('kbModal').classList.remove('open'); }
 
+var _kbSectionsLoaded=false;
 async function loadKBFiles(){
   var d = await apiGet('/api/knowledge/list');
   if(!d){ $('kbFileList').innerHTML='<div class="empty-block">加载失败</div>'; return; }
   var files = d.files || [];
+  _modeState.kbFiles = files;
+  _kbSectionsLoaded = false;
   var totalFiles = d.total_files || 0;
   var totalChars = d.total_chars || 0;
   $('kbTotalInfo').textContent = totalFiles ? '共 '+totalFiles+' 个文件，'+formatCount(totalChars)+' 字符' : '';
@@ -6396,7 +6449,7 @@ async function loadKBFiles(){
     var sizeKB = (f.size/1024).toFixed(1);
     return '<div class="kb-file-item">'
       +'<div class="kb-fname" title="'+escapeHtml(f.original_name||f.filename)+'">'+escapeHtml(f.original_name||f.filename)+'</div>'
-      +'<div class="kb-fmeta">'+sizeKB+'KB · '+formatCount(f.char_count)+'字 · '+escapeHtml(f.upload_time||'')+'</div>'
+      +'<div class="kb-fmeta">'+sizeKB+'KB · '+formatCount(f.char_count)+'字 · '+(f.indexed?(f.chunk_count||0)+' 块 · ':'未建索引 · ')+escapeHtml(f.upload_time||'')+'</div>'
       +'<button class="kb-del-btn" onclick="deleteKBFile(\''+escapeHtml(f.filename).replace(/'/g,"\\'")+'\')">删除</button>'
       +'</div>';
   }).join('');
@@ -6435,6 +6488,55 @@ async function deleteKBFile(filename){
   } else {
     showToast('删除失败','error');
   }
+}
+
+async function runKBTest(){
+  var q=$('kbTestQuery')?$('kbTestQuery').value.trim():'';
+  if(!q){showToast('请输入要测试的内容','warning');return;}
+  var box=$('kbTestResults');
+  box.innerHTML='<span style="opacity:.5;">检索中...</span>';
+  var files=(_modeState.kbFiles||[]).map(function(f){return f.filename;});
+  var r=await apiSend('/api/knowledge/retrieve','POST',{query:q,files:files,top_k:5});
+  var res=(r&&r.ok&&r.data)?r.data:{};
+  if(!r||!r.ok||res.ok===false){
+    box.innerHTML='<span style="color:#ef4444;">'+escapeHtml((r&&r.error)||res.error||'检索失败')+'</span>';
+    return;
+  }
+  var results=res.results||[];
+  if(!results.length){
+    box.innerHTML='<span style="opacity:.5;">没有命中任何章节</span>';
+    return;
+  }
+  box.innerHTML=results.map(function(it){
+    var path=(it.path||[]).join(' / ');
+    var sens=(it.sensitive&&it.sensitive.length)?'<span style="color:#f59e0b;">【敏感：'+escapeHtml(it.sensitive.join('、'))+'】</span> ':'';
+    return '<div style="padding:8px;border-radius:8px;background:rgba(255,255,255,.04);margin-bottom:6px;">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px;"><span>'+sens+escapeHtml(path)+'</span><span style="opacity:.6;">'+Number(it.score||0).toFixed(3)+'</span></div>'
+      +'<div style="opacity:.7;margin-top:4px;white-space:pre-wrap;">'+escapeHtml((it.preview||'').slice(0,200))+'</div>'
+      +'</div>';
+  }).join('');
+}
+
+async function loadKBSections(force){
+  if(_kbSectionsLoaded && !force) return;
+  var box=$('kbSectionList');if(!box)return;
+  box.innerHTML='<span style="opacity:.5;">加载中...</span>';
+  var d=await apiGet('/api/knowledge/sections');
+  if(!d||!d.ok){
+    box.innerHTML='<span style="color:#ef4444;">目录加载失败</span>';
+    return;
+  }
+  var sections=d.sections||[];
+  if(!sections.length){
+    box.innerHTML='<span style="opacity:.5;">暂无章节</span>';
+    return;
+  }
+  box.innerHTML=sections.map(function(s){
+    var path=(s.path||[]).join(' / ');
+    var sens=(s.sensitive&&s.sensitive.length)?' <span style="color:#f59e0b;">【敏感】</span>':'';
+    return '<div style="padding:2px 0;">'+escapeHtml(path)+sens+' <span style="opacity:.45;">· '+(s.char_count||0)+'字</span></div>';
+  }).join('');
+  _kbSectionsLoaded=true;
 }
 
 function toggleExtractKeyword(){
@@ -7893,7 +7995,7 @@ function applyFeatureTier(){
   });
 
   // 2. 锁定升级版的主功能开关（额外加 premium-switch-locked 确保锁住）
-  var premiumSwitchIds = ['modeEnabled', 'htEnabled', 'productRecommendEnabled', 'kbEnabled'];
+  var premiumSwitchIds = ['modeEnabled', 'htEnabled', 'productRecommendEnabled'];
   premiumSwitchIds.forEach(function(id){
     var el = document.getElementById(id);
     if(!el) return;

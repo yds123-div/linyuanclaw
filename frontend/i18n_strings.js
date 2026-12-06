@@ -273,9 +273,11 @@
     'settings.knowledge_base': '知识库',
     'settings.knowledge_base_sub': '上传专业知识，AI 回复时自动参考',
     'settings.kb': '知识库',
-    'settings.kb_desc': '上传 PDF、Word、TXT 等文件，AI 回复客户时自动参考其中的内容。适合产品手册、常见问题、业务规则等专业知识。上传后会自动提取文本，不需要手动整理。',
+    'settings.kb_desc': '上传 PDF、Word、TXT 等文件，AI 回复时按当前聊天检索相关章节。知识库不再全局生效：请在「聊天模式」里勾选文件，只有该模式激活时才会参考（仅私聊）。',
     'settings.enable_kb': '启用知识库',
     'settings.manage_kb': '📚 管理知识库',
+    'settings.mode_knowledge': '知识库（仅私聊生效）',
+    'settings.mode_knowledge_hint': '勾选后，只有该模式激活时才会检索这些文件；群聊不生效。',
 
     // -- Settings: Memory Strategy --
     'settings.memory_strategy': '记忆策略',
@@ -466,6 +468,10 @@
     'modal.kb_manage_desc': '上传文件后自动提取文本，AI 回复时参考',
     'modal.kb_drop': '拖拽文件到此处，或点击选择文件',
     'modal.kb_formats': '支持 PDF、DOCX、TXT、MD、CSV、JSON（最大 10MB）',
+    'modal.kb_test': '测试检索',
+    'modal.kb_test_placeholder': '输入一句对方可能说的话，如：你在干嘛呢',
+    'modal.kb_test_btn': '检索',
+    'modal.kb_sections': '查看章节目录',
 
     // -- Modals: Extract --
     'modal.extract_title': '提取重要消息',
@@ -976,9 +982,11 @@
     'settings.knowledge_base': 'Knowledge Base',
     'settings.knowledge_base_sub': 'Upload expert docs for AI reference',
     'settings.kb': 'Knowledge Base',
-    'settings.kb_desc': 'Upload PDF, Word, TXT files. AI references them when replying.',
+    'settings.kb_desc': 'Upload PDF, Word, TXT files. AI retrieves relevant sections for the current chat. KB is no longer global: bind files in a chat mode, and it applies only while that mode is active (private chats only).',
     'settings.enable_kb': 'Enable Knowledge Base',
     'settings.manage_kb': '📚 Manage KB',
+    'settings.mode_knowledge': 'Knowledge Base (private chats only)',
+    'settings.mode_knowledge_hint': 'When checked, these files are retrieved only while this mode is active; group chats are excluded.',
 
     'settings.memory_strategy': 'Memory Strategy',
     'settings.memory_strategy_sub': 'Context length & storage limit',
@@ -1159,6 +1167,10 @@
     'modal.kb_manage_desc': 'Auto-extract text from uploads for AI reference',
     'modal.kb_drop': 'Drop files here or click to select',
     'modal.kb_formats': 'PDF, DOCX, TXT, MD, CSV, JSON (max 10MB)',
+    'modal.kb_test': 'Test Retrieval',
+    'modal.kb_test_placeholder': 'Type a message the other person might send, e.g. what are you doing',
+    'modal.kb_test_btn': 'Search',
+    'modal.kb_sections': 'View section index',
 
     'modal.extract_title': 'Extract Key Messages',
     'modal.extract_date': 'Select Date',

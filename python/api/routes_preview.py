@@ -307,7 +307,7 @@ def register_preview_routes(app):
             # 模拟识别结果
             simulated_result = {
                 "contact_name": contact_name,
-                "messages": [{"role": "other", "text": message_text, "sender": contact_name}],
+                "messages": [{"role": "other", "content": message_text, "sender": contact_name}],
                 "is_group": is_group,
                 "group_member_count": 3 if is_group else 0,
             }

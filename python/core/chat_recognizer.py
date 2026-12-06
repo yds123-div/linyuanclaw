@@ -364,6 +364,16 @@ def _recognize_raw_with_retries(c: dict, attempts=3, delay=0.9):
                     if img2 is not None:
                         result2 = _recognize_raw_chat_image(c, img2)
                         if _latest_other_text_usable(result2):
+                            # 视觉模型可能同时输出「语音气泡」和「转写文字」，
+                            # 去掉占位符，避免它进入话术检索和 AI 上下文
+                            _before = len(result2.get("messages") or [])
+                            result2["messages"] = [
+                                m for m in (result2.get("messages") or [])
+                                if not _is_voice_content(m.get("content", ""))
+                            ]
+                            _removed = _before - len(result2["messages"])
+                            if _removed:
+                                G.logger.info("已转写，移除 %d 条语音占位符", _removed)
                             G.logger.info("语音转文字后重新识别成功")
                             return result2
                 G.logger.warning("语音转文字失败/转写不可用: %s", conv)

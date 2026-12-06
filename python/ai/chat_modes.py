@@ -60,6 +60,7 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你和对方是朋友关系，语气轻松自然，可以适当开玩笑。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
         "销售模式": {
             "name": "销售模式",
@@ -67,6 +68,7 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你是一名专业的销售人员，主动了解客户需求，推荐合适的产品，语气热情但不强求。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
         "客服模式": {
             "name": "客服模式",
@@ -74,6 +76,7 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你是一名专业的客服人员，态度礼貌、耐心，先安抚客户情绪再解决问题，使用敬语。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
     }
     _save_modes()
@@ -142,9 +145,24 @@ def save_mode(old_name: str, mode_data: dict) -> Optional[dict]:
     """保存/更新模式，返回保存后的数据"""
     global _ACTIVE_MODE
     try:
-        allowed = {"name", "description", "system_prompt_addon", "context", "enabled"}
-        cleaned = {k: str(v).strip() if k != "enabled" else bool(v)
-                   for k, v in mode_data.items() if k in allowed}
+        allowed = {"name", "description", "system_prompt_addon", "context", "enabled", "knowledge_files"}
+        cleaned = {}
+        for key, value in mode_data.items():
+            if key not in allowed:
+                continue
+            if key == "enabled":
+                cleaned[key] = bool(value)
+            elif key == "knowledge_files":
+                if isinstance(value, list):
+                    files = [str(item).strip() for item in value if str(item).strip()]
+                elif isinstance(value, str) and value.strip():
+                    files = [value.strip()]
+                else:
+                    files = []
+                # 去重但保持顺序
+                cleaned[key] = list(dict.fromkeys(files))
+            else:
+                cleaned[key] = str(value).strip()
         if not cleaned.get("name"):
             logger.warning("save_mode: 模式名称为空")
             return None
@@ -200,6 +218,19 @@ def build_mode_context() -> str:
     if len(parts) <= 1:
         return ""
     return "\n".join(parts)
+
+
+def get_active_knowledge_files() -> List[str]:
+    """当前激活模式绑定的知识库文件；模式总开关关闭/未激活时返回空。"""
+    if not _MODE_ENABLED or not _ACTIVE_MODE:
+        return []
+    mode = get_mode(_ACTIVE_MODE)
+    if not mode:
+        return []
+    files = mode.get("knowledge_files") or []
+    if isinstance(files, str):
+        files = [files]
+    return [str(f).strip() for f in files if str(f).strip()]
 
 
 def get_mode_system_prompt_addon() -> str:
