@@ -426,6 +426,91 @@ def register_platform_routes(app):
         result = poller.scan_once(allow_when_stopped=True, trigger=False)
         return {"code": 0, "result": result}
 
+    @app.post("/api/platform-debug/force-cooldown")
+    async def debug_force_cooldown(request: Request):
+        """临时冷却某个未读会话（按角标 y 定位），用于测试时排除指定会话。"""
+        import core.globals as G
+        from config_manager import get_config
+        from core.conversation_cooldown import get_cooldown, row_fingerprint
+        from detection.red_dot_detector import badge_config_from_unread_cfg
+        from utils import window_capture
+
+        body = await request.json()
+        if body.get("clear"):
+            get_cooldown().reset()
+            return {"code": 0, "message": "已清空所有会话冷却"}
+
+        target_y = float(body.get("y", 0))
+        seconds = int(body.get("seconds", 1800))
+        if not G.window_helper or not G.red_dot_detector:
+            return {"code": -1, "message": "组件未初始化"}
+
+        hwnd = G.window_helper.find_im_window()
+        contact_rect = G.window_helper.get_contact_list_rect(hwnd) if hwnd else None
+        if not hwnd or not contact_rect:
+            return {"code": -1, "message": "未找到目标窗口或会话列表"}
+
+        c = get_config()
+        platform_cfg = (c.get("platforms", {}) or {}).get(
+            c.get("active_platform", ""), {}) or {}
+        badge_cfg = badge_config_from_unread_cfg(
+            platform_cfg.get("unread_detection", {}))
+        dpi = G.window_helper.get_dpi_scale(hwnd)
+        sidebar = G.window_helper.get_red_dot_sidebar_range(hwnd)
+
+        cap = window_capture.capture_rect(hwnd, contact_rect)
+        img = cap.get("image")
+        if img is None:
+            return {"code": -1, "message": f"截图失败: {cap.get('reason', '')}"}
+
+        dots = G.red_dot_detector.detect_from_image(
+            img, contact_rect, sidebar_range=sidebar,
+            dpi_scale=dpi, badge_cfg=badge_cfg)
+        if not dots:
+            return {"code": -1, "message": "当前没有可见角标"}
+
+        nearest = min(dots, key=lambda d: abs(d[1] - target_y))
+        if abs(nearest[1] - target_y) > 82 * dpi * 0.6:
+            return {"code": -1, "message": "指定 y 附近没有角标"}
+
+        key = row_fingerprint(img, contact_rect, nearest, dpi)
+        get_cooldown().force_cooldown(key, seconds)
+        logger.info("[临时冷却] 角标=(%s,%s) key=%s 冷却 %ds",
+                    nearest[0], nearest[1], key[:8], seconds)
+        return {
+            "code": 0,
+            "key": key[:8],
+            "dot": {"x": int(nearest[0]), "y": int(nearest[1]), "radius": int(nearest[2])},
+            "seconds": seconds,
+        }
+
+    @app.post("/api/platform-debug/convert-voice")
+    async def debug_convert_voice(request: Request):
+        """把当前会话最新的对方语音转成文字，用于调试。"""
+        from config_manager import get_config
+        from core.voice_handler import convert_voices
+        body = await request.json()
+        count = max(1, min(int(body.get("count", 1)), 3))
+        result = convert_voices(get_config(), count=count)
+        return {"code": 0, "result": result}
+
+    @app.post("/api/platform-debug/disengage-chat")
+    async def debug_disengage_chat():
+        """执行一次网页平台脱钩（点最下面的已读会话行），用于调试。"""
+        import core.globals as G
+        from config_manager import get_config
+        from core.web_disengage import disengage_web_chat
+
+        # 调试时允许在未启动状态下执行点击，结束后恢复
+        _was_running = G.is_running
+        if not _was_running:
+            G.is_running = True
+        try:
+            result = disengage_web_chat(get_config())
+        finally:
+            G.is_running = _was_running
+        return {"code": 0, "result": result}
+
     # ====== 消息识别调试 ======
 
     @app.post("/api/platform-debug/message-recognition")
@@ -608,6 +693,11 @@ def register_platform_routes(app):
             steps.append({"step": 1, "action": "获取输入框区域", "result": "fail", "detail": "无法获取输入框矩形"})
             return {"code": -1, "message": "无法获取输入框", "steps": steps}
 
+        # 调试发送需要绕过“未启动”的停止检查；覆盖激活/点击/输入/回车全流程
+        _was_running = G.is_running
+        if not _was_running:
+            G.is_running = True
+
         # 步骤2：激活窗口
         try:
             G.rpa_executor.activate_im()
@@ -615,6 +705,7 @@ def register_platform_routes(app):
             time.sleep(0.3)
             steps.append({"step": 2, "action": "激活目标窗口", "result": "success", "detail": "窗口已激活"})
         except Exception as e:
+            G.is_running = _was_running
             steps.append({"step": 2, "action": "激活目标窗口", "result": "fail", "detail": str(e)})
             return {"code": -1, "message": "激活窗口失败", "steps": steps}
 
@@ -622,25 +713,29 @@ def register_platform_routes(app):
         try:
             import random
             il, it, ir, ib = input_rect
-            fx = random.randint(il + 5, ir - 5)
-            fy = random.randint(it + 5, ib - 5)
-            G.rpa_executor.click_at(fx, fy)
+            # 输入框边缘/内边距可能不聚焦，点击中心附近
+            fx = (il + ir) // 2 + random.randint(-10, 10)
+            fy = (it + ib) // 2 + random.randint(-6, 6)
+            clicked = G.rpa_executor.click_at(fx, fy)
             time.sleep(0.3)
+            if clicked is False:
+                G.is_running = _was_running
+                steps.append({"step": 3, "action": "点击输入框", "result": "fail",
+                              "detail": "鼠标点击子进程返回失败"})
+                return {"code": -1, "message": "点击输入框失败", "steps": steps}
             steps.append({"step": 3, "action": "点击输入框", "result": "success",
                          "detail": f"点击位置=({fx},{fy})"})
         except Exception as e:
+            G.is_running = _was_running
             steps.append({"step": 3, "action": "点击输入框", "result": "fail", "detail": str(e)})
             return {"code": -1, "message": "点击输入框失败", "steps": steps}
 
         if dry_run:
+            G.is_running = _was_running
             steps.append({"step": 4, "action": "试运行模式", "result": "skip", "detail": "未实际发送（试运行）"})
             logger.info("[发送设置调试] 试运行完成，未实际发送")
             return {"code": 0, "steps": steps, "input_box_rect": list(input_rect), "dry_run": True}
 
-        # 调试发送时需要绕过“未启动”的停止检查；结束后恢复原状态
-        _was_running = G.is_running
-        if not _was_running:
-            G.is_running = True
         try:
             # 步骤4：输入文字
             try:

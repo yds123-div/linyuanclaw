@@ -20,7 +20,9 @@ import core.globals as G
 def _open_first_unread_chat() -> bool:
     """点击首个未读会话（网页平台会跳过冷却中的会话）"""
     from config_manager import get_config
-    from core.conversation_cooldown import get_cooldown, row_fingerprint
+    from core.conversation_cooldown import (
+    get_cooldown, row_fingerprint, row_identity_fingerprint,
+)
     from detection.red_dot_detector import badge_config_from_unread_cfg
     from utils import window_capture
 
@@ -66,6 +68,8 @@ def _open_first_unread_chat() -> bool:
     if not dots:
         if is_web:
             G.current_unread_key = ""
+            G.current_unread_row_y = 0
+            G.current_unread_identity = ""
             G.logger.info("未检测到未读会话")
             return False
 
@@ -95,21 +99,31 @@ def _open_first_unread_chat() -> bool:
     cooldown = get_cooldown()
     target = None
     target_key = ""
-    for dot in sorted(dots, key=lambda item: item[1]):
+    target_identity = ""
+    # 网页平台从下往上（最旧未读优先）；微信保持从上往下
+    for dot in sorted(dots, key=lambda item: item[1], reverse=is_web):
         key = row_fingerprint(contact_img, contact_rect, dot, dpi_scale) if contact_img is not None else ""
-        if key and cooldown.is_cooled(key):
-            G.logger.info("跳过冷却中的会话: key=%s", key[:8])
+        identity = row_identity_fingerprint(
+            contact_img, contact_rect, dot, dpi_scale=dpi_scale
+        ) if contact_img is not None else ""
+        if (key and cooldown.is_cooled(key)) or (identity and cooldown.is_cooled(identity)):
+            G.logger.info("跳过冷却中的会话: key=%s identity=%s", key[:8], identity[:8])
             continue
         target = dot
         target_key = key
+        target_identity = identity
         break
 
     if target is None:
         G.current_unread_key = ""
+        G.current_unread_row_y = 0
+        G.current_unread_identity = ""
         G.logger.info("所有未读会话都在冷却中")
         return False
 
     G.current_unread_key = target_key
+    G.current_unread_row_y = int(target[1])
+    G.current_unread_identity = target_identity
 
     # 在角标左侧、会话行内部点击，避免点到右侧聊天区
     left, top, right, bottom = contact_rect
@@ -277,6 +291,97 @@ def _recognize_raw_chat_image(c: dict, img):
     }
 
 
+def _is_voice_content(content: str) -> bool:
+    return str(content or "").strip().startswith("[语音")
+
+
+def _latest_voice_count(messages) -> int:
+    """从最新一条往上数连续的对方语音条数，遇到文字/自己消息停止。"""
+    count = 0
+    for m in reversed(messages or []):
+        role = m.get("role")
+        content = str(m.get("content", "")).strip()
+        if role == "self":
+            break
+        if role != "other":
+            continue
+        if _is_voice_content(content):
+            count += 1
+            if count >= 3:
+                break
+        else:
+            break
+    return count
+
+
+def _latest_other_text_usable(result) -> bool:
+    """语音转写之后，最新一条对方消息是否是可用的文本。"""
+    if not result:
+        return False
+    messages = result.get("messages") or []
+    latest_other = None
+    for m in reversed(messages):
+        if m.get("role") == "other":
+            latest_other = m
+            break
+    if not latest_other:
+        return False
+    content = str(latest_other.get("content", "")).strip()
+    if not content or _is_voice_content(content):
+        return False
+    if len(content) < 2:
+        return False
+    return any(ch.isalnum() or '一' <= ch <= '鿿' for ch in content)
+
+
+def _recognize_raw_with_retries(c: dict, attempts=3, delay=0.9):
+    """网页平台整图识别：空结果/最新不是对方时重试；语音先转文字。"""
+    from ai.vision_analyzer import capture_chat_image
+
+    last = None
+    for i in range(attempts):
+        if i > 0:
+            time.sleep(delay)
+        img = capture_chat_image(G.window_helper, prefer_background=True)
+        if img is None:
+            G.logger.warning("原始截图识别第 %d/%d 次截图失败", i + 1, attempts)
+            continue
+        result = _recognize_raw_chat_image(c, img)
+
+        # 轮询由未读角标触发：有效结果应当是“最新一条为对方消息”。
+        # 若最新一条被识别成 self，也重试，避免图片/表情包被排错位置导致漏回。
+        if (result and result.get("messages")
+                and result.get("has_message", True)
+                and result["messages"][-1].get("role") == "other"):
+            voice_count = _latest_voice_count(result.get("messages") or [])
+            if voice_count > 0:
+                G.logger.info("检测到 %d 条连续语音，开始转文字", voice_count)
+                from core.voice_handler import convert_voices
+                conv = convert_voices(c, count=voice_count)
+                if conv.get("ok"):
+                    time.sleep(0.7)
+                    img2 = capture_chat_image(G.window_helper, prefer_background=True)
+                    if img2 is not None:
+                        result2 = _recognize_raw_chat_image(c, img2)
+                        if _latest_other_text_usable(result2):
+                            G.logger.info("语音转文字后重新识别成功")
+                            return result2
+                G.logger.warning("语音转文字失败/转写不可用: %s", conv)
+                result["voice_unreadable"] = True
+                return result
+            return result
+
+        last = result
+        G.logger.info("原始截图识别为空或最新不是对方消息（第 %d/%d 次），准备重试",
+                      i + 1, attempts)
+
+    if last is not None:
+        last["recognition_empty"] = True
+        last["recognition_attempts"] = attempts
+        G.logger.warning("原始截图识别连续 %d 次为空或没有新的对方消息", attempts)
+    return last
+
+
 def _recognize_current_chat(c: dict):
     """截图识别当前聊天窗口内容
 
@@ -290,16 +395,13 @@ def _recognize_current_chat(c: dict):
     from detection.bubble_verifier import create_bubble_strip
 
     recognition_method = _get_recognition_method(c)
-    img = capture_chat_image(
-        G.window_helper,
-        prefer_background=(recognition_method == "raw_vision"),
-    )
+    if recognition_method == "raw_vision":
+        return _recognize_raw_with_retries(c)
+
+    img = capture_chat_image(G.window_helper, prefer_background=False)
     if img is None:
         G.logger.warning("聊天截图失败")
         return None
-
-    if recognition_method == "raw_vision":
-        return _recognize_raw_chat_image(c, img)
 
     # 第一步：OpenCV 检测气泡 → 裁剪 → 放大 → 拼竖条
     opencv_enabled = c.get("opencv_bubble_enabled", True)

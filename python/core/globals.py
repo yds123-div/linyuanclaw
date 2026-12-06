@@ -19,6 +19,10 @@ active_hwnd = 0
 # 当前打开的未读会话行指纹（网页平台冷却用）
 current_unread_key = ""
 current_unread_contact = ""
+# 当前打开的未读会话行中心 y（网页平台脱钩时排除）
+current_unread_row_y = 0
+# 当前打开的未读会话“身份指纹”（头像+昵称，用于回复上限冷却）
+current_unread_identity = ""
 # 启用回复的窗口句柄集合（空=全部窗口都回复，非空=只回复集合中的窗口）
 enabled_hwnds = set()
 

@@ -16,6 +16,10 @@ import time
 
 import numpy as np
 
+from core.conversation_cooldown import (
+    get_cooldown, row_fingerprint, row_identity_fingerprint,
+)
+
 logger = logging.getLogger("unread_poller")
 
 
@@ -182,13 +186,28 @@ class UnreadPoller:
         result["capture_mode"] = cap.get("mode", "")
         result["capture_ms"] = cap.get("elapsed_ms", 0.0)
 
-        dots = []
+        raw_dots = []
         if cap.get("image") is not None:
-            dots = rdd.detect_from_image(
+            raw_dots = rdd.detect_from_image(
                 cap["image"], contact_rect,
                 sidebar_range=sidebar, dpi_scale=dpi, badge_cfg=badge_cfg,
             )
+
+        # 过滤冷却中的会话（例如临时排除某个未读会话）
+        cooldown = get_cooldown()
+        dots = []
+        cooled = []
+        for dot in raw_dots:
+            key = row_fingerprint(cap.get("image"), contact_rect, dot, dpi)
+            identity = row_identity_fingerprint(
+                cap.get("image"), contact_rect, dot, dpi_scale=dpi)
+            if (key and cooldown.is_cooled(key)) or (
+                    identity and cooldown.is_cooled(identity)):
+                cooled.append(dot)
+            else:
+                dots.append(dot)
         result["dots"] = [{"x": int(x), "y": int(y), "radius": int(r)} for x, y, r in dots]
+        result["cooled_dots"] = len(cooled)
 
         # 左侧「消息」按钮的全局未读角标
         nav_rect = wh.get_chat_button_rect(hwnd)
@@ -202,7 +221,7 @@ class UnreadPoller:
                 )
         result["nav_badge"] = bool(nav_badge)
 
-        if not dots and nav_badge:
+        if not dots and nav_badge and not cooled:
             logger.info("会话列表无可见角标，但导航有未读角标，开始向下滚动查找")
             found_dots, scrolled = self._scroll_scan(
                 hwnd, contact_rect, sidebar, dpi, badge_cfg, cap.get("image")
@@ -262,6 +281,18 @@ class UnreadPoller:
                 img, contact_rect,
                 sidebar_range=sidebar, dpi_scale=dpi, badge_cfg=badge_cfg,
             )
+            from core.conversation_cooldown import (
+    get_cooldown, row_fingerprint, row_identity_fingerprint,
+)
+            cooldown = get_cooldown()
+            dots = [
+                d for d in dots
+                if not (
+                    cooldown.is_cooled(row_fingerprint(img, contact_rect, d, dpi))
+                    or cooldown.is_cooled(row_identity_fingerprint(
+                        img, contact_rect, d, dpi_scale=dpi))
+                )
+            ]
             if dots:
                 logger.info("向下滚动 %d 次后找到未读角标: %d 个", total_notches, len(dots))
                 # 触发流程需要在当前滚动位置看到该会话，处理结束 resume 时再滚回

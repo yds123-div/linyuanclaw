@@ -64,3 +64,34 @@ def test_custom_regions_use_pick_time_window_size():
     # 窗口缩到一半，区域按比例缩放到 (50,50)-(150,150)
     wh.get_window_rect = lambda hwnd=None: (0, 0, 750, 450)
     assert wh.get_contact_list_rect() == (50, 50, 150, 150)
+
+
+def _window_candidate(title, width, height, hwnd=1, foreground=False):
+    return {
+        "hwnd": hwnd,
+        "class_name": "Chrome_WidgetWin_1",
+        "title": title,
+        "rect": (0, 0, width, height),
+        "width": width,
+        "height": height,
+        "normal_width": width,
+        "normal_height": height,
+        "visible": True,
+        "placement": None,
+        "too_small": False,
+        "has_render_child": True,
+    }
+
+
+def test_soul_window_beats_foreground_devtools_window():
+    wh = FakeWindowHelper((0, 0, 2906, 1730), 2.0)
+    wh.set_custom_window(
+        "Chrome_WidgetWin_1",
+        "(2) Soul App 和另外 13 个页面 - 个人 - Microsoft​ Edge",
+    )
+    soul = _window_candidate(
+        "(1) Soul App 和另外 14 个页面 - 个人 - Microsoft​ Edge", 2906, 1730)
+    devtools = _window_candidate(
+        "Developer Tools - http://127.0.0.1:9527/", 1600, 1200, hwnd=2)
+
+    assert wh._score_window(soul, 0) > wh._score_window(devtools, 2)

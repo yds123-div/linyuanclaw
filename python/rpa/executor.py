@@ -574,8 +574,9 @@ class RPAExecutor:
             input_rect = self.wh.get_input_box_rect()
             if input_rect:
                 il, it, ir, ib = input_rect
-                fx = _rnd.randint(il + 5, ir - 5)
-                fy = _rnd.randint(it + 5, ib - 5)
+                # 输入框边缘/内边距可能不聚焦，点击中心附近更稳
+                fx = (il + ir) // 2 + _rnd.randint(-10, 10)
+                fy = (it + ib) // 2 + _rnd.randint(-6, 6)
                 logger.info("Fallback 输入框固定矩形点击: (%d,%d)", fx, fy)
                 self.click_at(fx, fy)
                 time.sleep(0.3)
@@ -762,11 +763,12 @@ class RPAExecutor:
             if result and result.get("status") == "ok":
                 method = result.get("method", "unknown")
                 logger.info("鼠标点击成功 (%d,%d) [%s]", x, y, method)
-                return
+                return True
             err_msg = result.get("message", "") if result else "子进程无响应"
             logger.error("Interception 鼠标点击失败 (%d,%d): %s", x, y, err_msg)
         except Exception as e:
             logger.error("Interception 鼠标点击异常 (%d,%d): %s", x, y, e)
+        return False
 
     def double_click_at(self, screen_x, screen_y, delay=0.1):
         """在屏幕指定坐标执行双击（已改为单击，避免弹出小窗口）"""
@@ -846,12 +848,13 @@ class RPAExecutor:
             input_rect = self.wh.get_input_box_rect()
             if input_rect:
                 il, it, ir, ib = input_rect
-                fx = _rnd.randint(il + 5, ir - 5)
-                fy = _rnd.randint(it + 5, ib - 5)
-                logger.info("使用输入框固定矩形随机点击: (%d,%d)", fx, fy)
-                self.click_at(fx, fy)
+                # 输入框边缘/内边距可能不聚焦，点击中心附近更稳
+                fx = (il + ir) // 2 + _rnd.randint(-10, 10)
+                fy = (it + ib) // 2 + _rnd.randint(-6, 6)
+                logger.info("使用输入框中心点击: (%d,%d)", fx, fy)
+                ok = self.click_at(fx, fy)
                 time.sleep(0.3)
-                return True
+                return ok is not False
 
             # Fallback: 用视觉 AI 单独定位（截取底部区域）
             if not api_key:

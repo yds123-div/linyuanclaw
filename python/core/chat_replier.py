@@ -14,7 +14,7 @@ from ai.chat_memory import (
     add_message, add_group_message, add_message_with_translation,
     find_unreplied_messages, get_contact_id,
     save_contact_id as _save_contact_id,
-    should_auto_reply,
+    should_auto_reply, mark_message_replied,
 )
 from ai.human_transfer import check_need_transfer
 
@@ -25,6 +25,52 @@ from core.chat_recognizer import (
     _save_messages, _open_first_unread_chat, _try_fetch_contact_id,
 )
 from core.app_helpers import _validate_ai_config, get_active_model_config
+
+# 网页平台：每个联系人上次已回复的“对方消息序列”签名
+_WEB_LAST_OTHER_SIG = {}
+
+
+def _is_web_config(c: dict) -> bool:
+    pc = (c.get("platforms", {}) or {}).get(
+        c.get("active_platform", ""), {}) or {}
+    return (
+        (pc.get("message_recognition", {}) or {}).get("method") == "raw_vision"
+        or (pc.get("message_detection", {}) or {}).get("method") == "unread_poll"
+    )
+
+
+def _send_fixed_reply(c: dict, contact_name: str, text: str, is_group: bool = False):
+    """发送一条固定兜底回复（不走 AI 生成）。"""
+    _vk, _vm, _vu = get_active_model_config(c, "vision")
+    ok = G.rpa_executor.send_message(
+        text,
+        speed_min=c.get("typing_speed_min", 50),
+        speed_max=c.get("typing_speed_max", 150),
+        api_key=_vk,
+        vision_model=_vm,
+        vision_base_url=_vu,
+        input_mode=c.get("input_mode", "wubi"),
+        mixed_threshold=c.get("mixed_threshold", 20),
+        english_paste_threshold=c.get("english_paste_threshold", 50),
+    )
+    if ok:
+        G.rate_limiter.record_reply()
+        if c.get("enable_memory", True) and contact_name:
+            _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
+            add_message_with_translation(
+                contact_name, "self", text,
+                api_key=_chat_key, model=_chat_model, base_url=_chat_url)
+    return ok
+
+
+def _disengage_web(c: dict):
+    """网页平台：点一个已读会话行，取消当前会话选中。"""
+    try:
+        from core.web_disengage import disengage_web_chat
+        res = disengage_web_chat(c)
+        G.logger.info("网页平台脱钩结果: %s", res)
+    except Exception as e:
+        G.logger.warning("网页平台脱钩异常: %s", e)
 
 
 def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: bool = False,
@@ -139,6 +185,17 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
     G.logger.info("rpa_executor.send_message 返回: %s", ok)
     
     if ok:
+        # 网页平台：发送成功后才把对方消息标记为已回复
+        if _is_web_config(c):
+            try:
+                for _m in messages:
+                    if _m.get("role") == "other" and str(_m.get("content", "")).strip():
+                        mark_message_replied(
+                            contact_name, str(_m["content"]).strip(),
+                            is_group=is_group)
+            except Exception as e:
+                G.logger.warning("网页消息标记已回复失败: %s", e)
+
         _chat_key2, _chat_model2, _chat_url2 = get_active_model_config(c, "chat")
         if c.get("enable_memory", True) and reply:
             G.logger.debug("回复成功，保存回复内容到记忆...")
@@ -245,10 +302,20 @@ def process_message():
             # 统一模式也先做 OCR 识别联系人信息，以便：
             # 1. 注入记忆和群聊上下文到 AI 请求
             # 2. 执行群聊过滤、白名单、转人工、刷屏等逻辑
+            _platform_cfg = (c.get("platforms", {}) or {}).get(
+                c.get("active_platform", ""), {}) or {}
+            _is_web = (
+                (_platform_cfg.get("message_recognition", {}) or {}).get("method") == "raw_vision"
+                or (_platform_cfg.get("message_detection", {}) or {}).get("method") == "unread_poll"
+            )
+
             result = _recognize_current_chat(c)
             G.logger.info("[诊断] _recognize_current_chat 返回: %s", "有结果" if result else "None")
             if not result:
                 G.logger.warning("当前会话识别失败，尝试下一个")
+                if _is_web:
+                    # 识别失败也要脱钩，避免会话保持打开导致后续新消息不出角标
+                    _disengage_web(c)
                 check_mode = False
                 stay_on_current = False
                 continue
@@ -259,41 +326,77 @@ def process_message():
             group_member_count = result.get("group_member_count", 0) or 0
             G.current_unread_contact = contact_name
 
-            _platform_cfg = (c.get("platforms", {}) or {}).get(
-                c.get("active_platform", ""), {}) or {}
-            _is_web = (
-                (_platform_cfg.get("message_recognition", {}) or {}).get("method") == "raw_vision"
-                or (_platform_cfg.get("message_detection", {}) or {}).get("method") == "unread_poll"
-            )
-            _cooldown = None
-            _unread_key = ""
+            # 网页平台的临时跳过名单（例如测试时只回复某个人）
             if _is_web:
-                from core.conversation_cooldown import get_cooldown
-                _cooldown = get_cooldown()
-                _unread_key = G.current_unread_key or contact_name
-                _other_msgs = [m for m in messages if m.get("role") == "other"]
-                _has_message = bool(result.get("has_message", bool(messages)))
-
-                # 没有对方文本消息 / 最新一条不是对方消息 → 不回复，累计冷却计数
-                if not _has_message or not _other_msgs or messages[-1].get("role") != "other":
-                    G.logger.info("网页会话「%s」没有新的对方文本消息，跳过并计数", contact_name)
-                    _cooldown.record_no_new(_unread_key)
+                _skip_contacts = [
+                    s for s in (_platform_cfg.get("skip_contacts", []) or []) if s
+                ]
+                if any(s in contact_name for s in _skip_contacts):
+                    G.logger.info("网页会话「%s」在跳过名单中，不自动回复", contact_name)
+                    if c.get("enable_memory", True) and messages:
+                        _save_messages(c, contact_name, messages, is_group=False)
+                    _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
                     continue
 
-                # 记忆里已经回复过同样的消息 → 不重复回复，累计冷却计数
-                if c.get("enable_memory", True):
-                    _unreplied = find_unreplied_messages(
-                        contact_name, _other_msgs, is_group=False)
-                    if not _unreplied:
-                        G.logger.info("网页会话「%s」没有未回复的新消息，跳过并计数", contact_name)
-                        _cooldown.record_no_new(_unread_key)
+            _cooldown = None
+            _unread_key = ""
+            if _is_web:
+                from core.conversation_cooldown import (
+                    get_cooldown, get_reply_pacer, web_other_signature,
+                )
+                _cooldown = get_cooldown()
+                _pacer = get_reply_pacer()
+                _unread_key = G.current_unread_key or contact_name
+                _other_msgs = [m for m in messages if m.get("role") == "other"]
+                _has_message = bool(result.get("has_message", bool(messages)))
+
+                # 语音转文字失败/转写不可用：不猜内容，发固定兜底
+                if result.get("voice_unreadable"):
+                    G.logger.info("网页会话「%s」语音转文字失败，发送固定兜底", contact_name)
+                    if c.get("enable_memory", True) and messages:
+                        _save_messages(c, contact_name, messages, is_group=False)
+                    _fb_ok = _send_fixed_reply(
+                        c, contact_name,
+                        "我这会儿不方便听语音，打字跟我说吧～")
+                    if _fb_ok:
+                        _cooldown.record_replied(_unread_key)
+                        _WEB_LAST_OTHER_SIG[contact_name] = web_other_signature(messages)
+                    _disengage_web(c)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
+
+                # 没有对方文本消息 / 最新一条不是对方消息 → 不回复，累计冷却计数
+                if not _has_message or not _other_msgs or messages[-1].get("role") != "other":
+                    if result.get("recognition_empty"):
+                        G.logger.warning(
+                            "网页会话「%s」连续多次识别为空或最新不是对方消息，"
+                            "按识别失败处理，不计入无新消息冷却", contact_name)
+                        _disengage_web(c)
                         check_mode = False
                         stay_on_current = False
                         continue
+                    G.logger.info("网页会话「%s」没有新的对方文本消息，跳过并计数", contact_name)
+                    _cooldown.record_no_new(_unread_key)
+                    _disengage_web(c)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
 
-            # 群聊开关检查
+                # 用“对方消息序列”判断是否与上次已回复的完全相同；
+                # 不再按单条内容去重，避免重复短消息（是的/哈哈）被误判。
+                _web_sig = web_other_signature(messages)
+                if _WEB_LAST_OTHER_SIG.get(contact_name) == _web_sig:
+                    G.logger.info("网页会话「%s」的对方消息与上次已回复相同，跳过并计数", contact_name)
+                    _cooldown.record_no_new(_unread_key)
+                    _disengage_web(c)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
+
+                # 群聊开关检查
             if is_group and not c.get("enable_group_reply", True):
                 G.logger.info("群聊回复已关闭，跳过群聊「%s」", contact_name)
                 if c.get("enable_memory", True):
@@ -395,6 +498,8 @@ def process_message():
                     G.logger.info("私聊白名单过滤：联系人「%s」不在白名单中，只记录消息", contact_name)
                     if c.get("enable_memory", True) and contact_name:
                         _save_messages(c, contact_name, messages, is_group=False)
+                    if _is_web:
+                        _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
                     continue
@@ -408,6 +513,8 @@ def process_message():
                 )
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                if _is_web:
+                    _disengage_web(c)
                 check_mode = False
                 stay_on_current = False
                 continue
@@ -417,6 +524,8 @@ def process_message():
                 G.logger.info("会话 %s 本次不回复: %s", contact_name, reason)
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                if _is_web:
+                    _disengage_web(c)
                 if stay_on_current:
                     check_mode = True
                     time.sleep(0.4)
@@ -436,6 +545,8 @@ def process_message():
                                 G.spam_tracker.threshold, G.spam_tracker.cooldown_seconds)
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                if _is_web:
+                    _disengage_web(c)
                 check_mode = False
                 continue
 
@@ -444,7 +555,10 @@ def process_message():
                 if c.get("enable_memory", True) and contact_name:
                     unreplied = find_unreplied_messages(contact_name, messages, is_group=is_group)
                     if unreplied:
-                        _save_messages(c, contact_name, unreplied, is_group=is_group, mark_replied=True)
+                        # 网页平台先按“未回复”保存，发送成功后再标记；
+                        # 避免大模型失败/手动停止时消息被误标成已回复
+                        _save_messages(c, contact_name, unreplied, is_group=is_group,
+                                       mark_replied=not _is_web)
 
                 # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
                 if c.get("model_mode") == "unified":
@@ -508,6 +622,24 @@ def process_message():
 
             if _is_web and _cooldown is not None and reply_ok:
                 _cooldown.record_replied(_unread_key)
+                try:
+                    _pacer.record_reply(contact_name)
+                    _WEB_LAST_OTHER_SIG[contact_name] = _web_sig
+                    if _pacer.at_limit(contact_name):
+                        # 当前这条已经回复完，再冷却后续消息；
+                        # 用会话身份指纹，轮询会在点开前跳过并保留角标
+                        _identity = G.current_unread_identity or _unread_key
+                        _cooldown.force_cooldown(_identity, 600)
+                        G.logger.info(
+                            "网页会话「%s」已达 %d 次/10 分钟，当前消息已回复，后续消息冷却 600 秒",
+                            contact_name, _pacer.max_replies)
+                except Exception:
+                    pass
+
+            # 网页平台：无论回复成功、失败还是黑名单跳过，离开时都脱钩，
+            # 让刚处理的会话重新具备“未读角标”能力
+            if _is_web:
+                _disengage_web(c)
 
             handled_any = True
             total_replies += 1
@@ -516,8 +648,10 @@ def process_message():
                 G.logger.info("已达单次任务回复上限 (%d次)，退出处理", MAX_TOTAL_REPLIES)
                 break
 
-            # 回复后二次检测
+            # 回复后二次检测（网页平台已改用“脱钩 + 角标轮询”，不再复用旧循环）
             recheck_enabled = c.get("recheck_after_reply", True)
+            if _is_web:
+                recheck_enabled = False
             if reply_ok and recheck_enabled:
                 while True:
                     G.logger.info("回复成功，等待后检测对方是否有新消息...")

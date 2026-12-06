@@ -787,9 +787,9 @@ def get_self_identity() -> dict:
 def save_self_identity(identity: dict) -> dict:
     """保存/更新主人身份"""
     allowed = {
-        "nickname", "age", "occupation", "personality", "speaking_style",
-        "interests", "background", "social_style", "tone", "catchphrases",
-        "values", "notes",
+        "nickname", "age", "occupation", "location", "personality",
+        "speaking_style", "interests", "background", "social_style",
+        "tone", "catchphrases", "values", "notes",
     }
     cleaned = {k: str(v).strip() for k, v in identity.items() if k in allowed and str(v).strip()}
     with _LOCK:
@@ -819,6 +819,8 @@ def build_self_identity_prompt() -> str:
         parts.append(f"年龄: {identity['age']}")
     if identity.get("occupation"):
         parts.append(f"职业/行业: {identity['occupation']}")
+    if identity.get("location"):
+        parts.append(f"所在地: {identity['location']}")
     if identity.get("personality"):
         parts.append(f"性格特点: {identity['personality']}")
     if identity.get("speaking_style"):
@@ -843,6 +845,11 @@ def build_self_identity_prompt() -> str:
         "【你是消息的主人，下面是你的身份信息。请以这个身份的口吻和风格来回复消息，"
         "模仿这个人说话的方式、语气和用词习惯】\n"
         + "\n".join(parts)
+        + "\n\n【个人信息回答规则】\n"
+        "1. 只有当对方主动问起时，才回答上面的年龄、所在地、职业等个人信息，不要主动报。\n"
+        "2. 严格按上面记录的信息回答，不要编造没有记录的个人信息"
+        "（公司名、具体地址、收入、身高、感情经历等）。\n"
+        "3. 被问到没记录的信息时，自然带过或反问，不要假装知道。"
     )
 
 

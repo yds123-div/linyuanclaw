@@ -209,6 +209,14 @@ class WindowHelper:
                 t = t[: -len(suffix)].strip()
         return t.lower()
 
+    def _title_core(self, title):
+        """取标题里稳定的部分，忽略“和另外 N 个页面”和“ - 个人”等会变化的后缀。"""
+        t = self._normalize_window_title(title)
+        for sep in (" 和另外", " - "):
+            if sep in t:
+                t = t.split(sep, 1)[0]
+        return t.strip()
+
     def _score_window(self, candidate, fg_hwnd):
         score = 0
 
@@ -226,15 +234,18 @@ class WindowHelper:
         elif candidate["title"] == "Weixin":
             score -= 200
 
-        # ★ 自定义平台：优先匹配框选时锁定的标题/类名
+        # ★ 自定义平台：优先匹配框选时锁定的标题核心/类名
         if self._custom_window_title:
-            cur = self._normalize_window_title(candidate["title"])
-            want = self._normalize_window_title(self._custom_window_title)
+            cur = self._title_core(candidate["title"])
+            want = self._title_core(self._custom_window_title)
             if cur and want:
                 if cur == want:
-                    score += 220
-                elif want in cur:
-                    score += 160
+                    score += 240
+                elif want in cur or cur in want:
+                    score += 200
+                else:
+                    # 自定义标题存在时，明显不相关的 Chromium 窗口（DevTools/QQ 等）降权
+                    score -= 100
         if self._custom_window_class and candidate.get("class_name") == self._custom_window_class:
             score += 40
 

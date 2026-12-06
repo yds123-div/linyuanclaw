@@ -11,6 +11,7 @@ import re
 import socket
 import ssl
 import threading
+import time
 from typing import Dict, List, Optional
 from urllib import request, error
 
@@ -329,7 +330,7 @@ def generate_reply(
     # 首次请求超时 30 秒，超时后重试一次（解决 DashScope 冷启动偶尔极慢的问题）
     _first_timeout = 30
     _retry_timeout = 60
-    _max_retries = 1
+    _max_retries = 2
 
     last_err = None
     for _attempt in range(_max_retries + 1):
@@ -361,7 +362,19 @@ def generate_reply(
                 continue
             raise RuntimeError(last_err)
         except Exception as e:
-            raise RuntimeError(f"对话接口请求失败: {e}")
+            last_err = f"对话接口请求失败: {e}"
+            _err_text = str(e).lower()
+            _transient = any(k in _err_text for k in (
+                "ssl", "eof", "connection", "reset", "timed out",
+                "temporary", "502", "503", "504",
+            ))
+            logger.warning("文本AI请求异常 (第%d次): %s, %s",
+                           _attempt + 1, e,
+                           "重试中..." if _transient and _attempt < _max_retries else "放弃")
+            if _transient and _attempt < _max_retries:
+                time.sleep(1.0)
+                continue
+            raise RuntimeError(last_err)
     else:
         raise RuntimeError(last_err or "对话接口请求失败")
 
@@ -620,7 +633,7 @@ def generate_unified_reply(
     # 发送请求（首次30s超时，超时后重试一次60s，解决 API 冷启动偶发极慢问题）
     _first_timeout = 30
     _retry_timeout = 60
-    _max_retries = 1
+    _max_retries = 2
     body = None
 
     for _attempt in range(_max_retries + 1):
@@ -651,6 +664,17 @@ def generate_unified_reply(
             logger.error("全模态调用最终超时，放弃重试")
             return None
         except Exception as e:
+            _err_text = str(e).lower()
+            _transient = any(k in _err_text for k in (
+                "ssl", "eof", "connection", "reset", "timed out",
+                "temporary", "502", "503", "504",
+            ))
+            logger.warning("全模态调用请求异常 (第%d次): %s, %s",
+                           _attempt + 1, e,
+                           "重试中..." if _transient and _attempt < _max_retries else "放弃")
+            if _transient and _attempt < _max_retries:
+                time.sleep(1.0)
+                continue
             logger.error("全模态调用请求失败: %s", e)
             return None
 

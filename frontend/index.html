@@ -2272,6 +2272,10 @@ input[type="range"]::-moz-range-thumb{
                   </div>
                 </div>
                 <div class="identity-field">
+                  <label>所在地</label>
+                  <textarea class="textarea" id="siLocation" placeholder="例如：上海" maxlength="200" rows="1"></textarea>
+                </div>
+                <div class="identity-field">
                   <label data-i18n="modal.si_personality">性格特点</label>
                   <textarea class="textarea" id="siPersonality" placeholder="例如：外向开朗、有点社恐、爱调侃、心直口快" maxlength="400" rows="2"></textarea>
                 </div>
@@ -6184,6 +6188,7 @@ async function openSelfIdentityModal(){
     $('siNickname').value=id.nickname||'';
     $('siAge').value=id.age||'';
     $('siOccupation').value=id.occupation||'';
+    $('siLocation').value=id.location||'';
     $('siSocialStyle').value=id.social_style||'';
     $('siPersonality').value=id.personality||'';
     $('siSpeakingStyle').value=id.speaking_style||'';
@@ -6195,6 +6200,7 @@ async function openSelfIdentityModal(){
     $('siNotes').value=id.notes||'';
   }catch(e){
     $('siNickname').value='';$('siAge').value='';$('siOccupation').value='';
+    $('siLocation').value='';
     $('siSocialStyle').value='';$('siPersonality').value='';$('siSpeakingStyle').value='';
     $('siCatchphrases').value='';$('siInterests').value='';$('siBackground').value='';
     $('siTone').value='';$('siValues').value='';$('siNotes').value='';
@@ -6211,6 +6217,7 @@ async function saveSelfIdentity(){
     nickname:$('siNickname').value.trim(),
     age:$('siAge').value.trim(),
     occupation:$('siOccupation').value.trim(),
+    location:$('siLocation').value.trim(),
     social_style:$('siSocialStyle').value.trim(),
     personality:$('siPersonality').value.trim(),
     speaking_style:$('siSpeakingStyle').value.trim(),
@@ -6233,6 +6240,7 @@ async function clearSelfIdentity(){
     await apiSend('/api/self-identity','DELETE');
     showToast('身份信息已清空','success');
     $('siNickname').value='';$('siAge').value='';$('siOccupation').value='';
+    $('siLocation').value='';
     $('siSocialStyle').value='';$('siPersonality').value='';$('siSpeakingStyle').value='';
     $('siCatchphrases').value='';$('siInterests').value='';$('siBackground').value='';
     $('siTone').value='';$('siValues').value='';$('siNotes').value='';
@@ -8547,7 +8555,7 @@ async function addWebPlatform(){
   const defaultCfg = {
     window: {class:'', title:'', regions:{}, base_size:null, enabled:false},
     message_detection: {
-      method:'unread_poll', threshold:8, interval_ms:1000, poll_interval_ms:10000
+      method:'unread_poll', threshold:8, interval_ms:1000, poll_interval_ms:5000
     },
     unread_detection: {
       enabled:true,
@@ -8561,6 +8569,7 @@ async function addWebPlatform(){
       method:'raw_vision', opencv_crop_params:{}, opencv_line_params:{}
     },
     send_reply: {method:'enter'},
+    skip_contacts: [],
     rate_limits: {
       hourly_max:20, daily_max:100, reply_rate:1.0, cooldown_after_reply:15
     }
@@ -8889,6 +8898,29 @@ async function runUnreadDebug(){
   }
 }
 
+async function runDisengageDebug(){
+  var el = document.getElementById('unreadResult');
+  el.innerHTML = '<div style="color:#c084fc;text-align:center;padding:40px 0;">⏳ 正在脱钩（点击已读会话行）...</div>';
+  try{
+    var r = await apiSend('/api/platform-debug/disengage-chat','POST',{});
+    if(r && r.ok && r.data && r.data.result){
+      var d = r.data.result;
+      var html = '<div style="color:'+(d.ok?'#4ade80':'#f87171')+';font-weight:600;">脱钩'+(d.ok?'成功':'失败')+'</div>';
+      html += '<div style="color:#888;margin-top:6px;">点击位置: '+(d.clicked?('('+d.clicked.x+','+d.clicked.y+')'):'无')+'</div>';
+      html += '<div style="color:#888;">滚动查找: '+(d.scrolled_screens||0)+' 屏</div>';
+      if(d.error) html += '<div style="color:#f59e0b;margin-top:6px;">原因: '+d.error+'</div>';
+      if(d.dots && d.dots.length){
+        html += '<div style="color:#888;margin-top:6px;">当前未读角标: '+d.dots.length+' 个</div>';
+      }
+      el.innerHTML = html;
+    }else{
+      el.innerHTML = '<div style="color:#f87171;text-align:center;padding:20px;">脱钩失败: '+((r&&r.error)||'未知错误')+'</div>';
+    }
+  }catch(e){
+    el.innerHTML = '<div style="color:#f87171;text-align:center;padding:20px;">异常: '+e.message+'</div>';
+  }
+}
+
 // ====== 消息识别调试 ======
 function openRecognitionDebug(){
   document.getElementById('recognitionDebugPanel').style.display = 'flex';
@@ -9082,6 +9114,7 @@ async function runSendDebug(dryRun){
     </div>
     <div style="display:flex;gap:8px;margin-bottom:16px;">
       <button onclick="runUnreadDebug()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(34,197,94,0.3);background:rgba(34,197,94,0.1);color:#4ade80;cursor:pointer;font-size:12px;">▶ 截图检测</button>
+      <button onclick="runDisengageDebug()" style="flex:1;padding:8px;border-radius:8px;border:1px solid rgba(168,85,247,0.3);background:rgba(168,85,247,0.1);color:#c084fc;cursor:pointer;font-size:12px;">🔓 脱钩（点已读行）</button>
     </div>
     <div id="unreadResult" style="background:rgba(0,0,0,0.4);border-radius:8px;padding:12px;min-height:200px;font-size:11px;">
       <div style="color:#888;text-align:center;padding:40px 0;">点击"截图检测"开始</div>
