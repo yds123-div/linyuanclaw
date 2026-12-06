@@ -1,0 +1,5 @@
+{
+  "_hint": "复制本文件为 config/script_lookup.json 后填写；该文件已被 .gitignore 忽略，不会入库。",
+  "account": "你的账号",
+  "password": "你的密码"
+}

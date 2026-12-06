@@ -34,6 +34,36 @@ from ai.chat_modes import get_mode_system_prompt_addon, build_mode_context
 from ai.token_stats_storage import get_current_stats, add_tokens as _add_chat_tokens
 
 
+def _build_knowledge_reference(messages, is_group: bool = False) -> str:
+    """按当前激活模式绑定的知识库检索参考资料。
+
+    知识库只在模式绑定文件、且当前是私聊时生效；
+    检索/索引异常时回退到所绑文件的全文截断，绝不阻断回复。
+    """
+    try:
+        from ai.chat_modes import get_active_knowledge_files
+        from ai.knowledge_retrieval import retrieve_for_mode
+        files = get_active_knowledge_files()
+        if not files:
+            return ""
+        return retrieve_for_mode(messages, is_group=is_group, filenames=files)
+    except Exception as e:
+        logger.error("知识库检索失败，回退全文: %s", e)
+        try:
+            from ai.chat_modes import get_active_knowledge_files
+            from ai.knowledge_retrieval import fallback_content
+            files = get_active_knowledge_files()
+            text = fallback_content(files)
+            if text:
+                logger.info("知识库全文回退已注入，长度: %d 字符", len(text))
+            return text
+        except Exception as e2:
+            logger.error("知识库全文回退失败: %s", e2)
+            return ""
+
+
+
+
 def get_chat_token_stats() -> dict:
     stats = get_current_stats()
     return {
@@ -129,6 +159,23 @@ def _synonym_replace(text: str, hit_words: List[str], api_key: str,
     return text
 
 
+_NEGATIVE_MARKERS = (
+    "神经", "不喜欢", "无语", "别这样", "别说了", "烦", "恶心",
+    "讨厌", "滚", "不要",
+)
+
+
+def _negative_context(messages) -> bool:
+    """最近几条对方消息里是否出现反感/拒绝信号。"""
+    for message in (messages or [])[-8:]:
+        if str(message.get("role", "")).strip() == "self":
+            continue
+        text = str(message.get("content", ""))
+        if any(marker in text for marker in _NEGATIVE_MARKERS):
+            return True
+    return False
+
+
 def generate_reply(
     messages: List[Dict[str, str]],
     api_key: str,
@@ -141,7 +188,6 @@ def generate_reply(
     reply_language: str = "chinese",
     product_recommend_enabled: bool = False,
     products: Optional[List[Dict]] = None,
-    knowledge_base_enabled: bool = False,
     max_chinese_reply_len: int = 2000,
     max_english_reply_len: int = 3000,
     is_group: bool = False,
@@ -151,6 +197,9 @@ def generate_reply(
     banned_words: Optional[List[str]] = None,
     banned_words_mode: str = "exact",
     banned_words_action: str = "star",
+    reference_hint: Optional[Dict] = None,
+    skill_core: Optional[str] = None,
+    skill_reference: Optional[str] = None,
 ) -> Optional[str]:
     if not api_key or not messages:
         return None
@@ -218,6 +267,9 @@ def generate_reply(
 
     # 构建 system messages
     system_messages = [{"role": "system", "content": system_prompt or DEFAULT_SYSTEM_PROMPT}]
+    # 恋爱军师技能内核（策略层，不改变最后的字数/口吻要求）
+    if skill_core:
+        system_messages.append({"role": "system", "content": skill_core})
     # 模式 system prompt 附加内容（语气/角色指引）
     if mode_system_addon:
         system_messages.append({"role": "system", "content": mode_system_addon})
@@ -292,31 +344,55 @@ def generate_reply(
         )
         logger.info("产品智能推荐已注入，共 %d 个产品", len(products))
 
-    # 知识库内容注入
-    _kb_triggered = False
-    if knowledge_base_enabled:
-        try:
-            from ai.knowledge_base import get_all_content as _kb_get_all
-            _kb_text = _kb_get_all()
-            if _kb_text:
-                _kb_triggered = True
-                # 限制注入长度，避免超出 Token 上限
-                _kb_max_chars = 4000
-                if len(_kb_text) > _kb_max_chars:
-                    _kb_text = _kb_text[:_kb_max_chars] + "\n\n...（知识库内容过长，已截断）"
-                user_parts.append(
-                    "【你的知识库】以下是你的专业知识资料，当客户问到相关问题时请参考回答。如果客户没有问到相关话题，不要主动提及这些内容：\n"
-                    + _kb_text
-                )
-                logger.info("知识库内容已注入，长度: %d 字符", len(_kb_text))
-        except Exception as e:
-            logger.error("知识库内容注入失败: %s", e)
+    # 知识库内容注入（仅私聊 + 模式绑定生效）
+    _kb_text = _build_knowledge_reference(messages, is_group=is_group)
+    _kb_triggered = bool(_kb_text)
+    if _kb_text:
+        user_parts.append(_kb_text)
+
+    # 话术候选：只作可选素材，用不用由技能/生成模型判断
+    if reference_hint:
+        _hint_candidates = reference_hint.get("candidates")
+        if not _hint_candidates:
+            _hint_candidates = [{
+                "query": reference_hint.get("query", ""),
+                "lines": reference_hint.get("lines") or [],
+            }]
+        _hint_lines = ["【话术候选素材】下面是候选话术，只是可选参考，不要求采用："]
+        for _i, _cand in enumerate(_hint_candidates, 1):
+            _hint_lines.append(f"[{_i}] 对方说：{_cand.get('query', '')}")
+            _hint_lines.extend(f"    - {line}" for line in (_cand.get("lines") or []))
+        _hint_lines.append(
+            "要求：结合当前对话，只生成一句口语化回复，最多 20 个字；"
+            "候选与当前语境不符就直接忽略，不要硬套，不要照抄；"
+            "不要使用“小仙女”“神”“月老”“命中注定”等词；"
+            "不要总结、不要讲道理、不要礼貌收尾；除非对方明确在问，否则不要反问。"
+        )
+        user_parts.append("\n".join(_hint_lines))
+
+    # 恋爱军师技能资料（按需检索；候选之后、最终表达要求之前）
+    if skill_reference:
+        user_parts.append(skill_reference)
+
+    if _negative_context(messages):
+        user_parts.append(
+            "【情绪提示】对方刚刚表现出反感/拒绝。本轮先收住：简短承认、道歉或换话题，"
+            "不要继续调情，不要反问。"
+        )
+
+    user_parts.append(
+        "【表达要求】你是一个普通男生在聊天，不是 AI 助手。只输出一句口语化回复，"
+        "最多 20 个字，能短则短；不要用“其实/不过/总之/总的来说”，不要总结、不要讲道理、"
+        "不要书面语、不要排比、不要每条都反问；不要解释、不要 AI 腔；"
+        "像随手打字，可以用“嗯/行/哈哈/啊”这种短反应。"
+    )
 
     _final_user_msg = "\n\n".join(user_parts)
-    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s",
+    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s, 恋爱军师: %s",
                 len(_final_user_msg), reply_language, _auto_detected_lang or "无",
                 "触发" if _product_triggered else "未触发",
-                "触发" if _kb_triggered else "未触发")
+                "触发" if _kb_triggered else "未触发",
+                "触发" if skill_reference else ("内核" if skill_core else "未触发"))
 
     payload = {
         "model": model or "qwen-plus",
@@ -503,6 +579,7 @@ def generate_unified_reply(
     base_url: Optional[str] = None,
     system_prompt: Optional[str] = None,
     contact_name: Optional[str] = None,
+    messages: Optional[List[Dict[str, str]]] = None,
     enable_memory: bool = True,
     memory_max_context: int = 50,
     reply_language: str = "chinese",
@@ -514,7 +591,6 @@ def generate_unified_reply(
     max_english_reply_len: int = 3000,
     product_recommend_enabled: bool = False,
     products: Optional[List[Dict]] = None,
-    knowledge_base_enabled: bool = False,
     banned_words: Optional[List[str]] = None,
     banned_words_mode: str = "exact",
     banned_words_action: str = "star",
@@ -599,16 +675,10 @@ def generate_unified_reply(
             + "\n".join(_product_lines)
         )
 
-    # 知识库
-    if knowledge_base_enabled:
-        try:
-            from ai.knowledge_base import get_all_content as _kb_get_all
-            _kb_text = _kb_get_all()
-            if _kb_text:
-                _kb_text = _kb_text[:4000]
-                user_text_parts.append("【你的知识库】客户问到相关问题时参考回答：\n" + _kb_text)
-        except Exception:
-            pass
+    # 知识库（仅私聊 + 模式绑定生效；messages 来自识别阶段的 OCR 文本）
+    _kb_text = _build_knowledge_reference(messages or [], is_group=is_group)
+    if _kb_text:
+        user_text_parts.append(_kb_text)
 
     user_content = [
         {"type": "text", "text": "\n\n".join(user_text_parts)},

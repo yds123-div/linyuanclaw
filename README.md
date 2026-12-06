@@ -27,6 +27,7 @@
 
 - **消息检测**：HSV 阈值找未读红点；监控窗口句柄数变化；OpenCV 模板匹配校验气泡位置；RapidOCR 识别气泡内文字
 - **回复生成**：任意 OpenAI 兼容接口的视觉模型或对话模型，Base URL + API Key + 模型名自行配置
+- **恋爱军师技能**：启用「恋爱军师」模式后，回复时加载第三方技能资料（`skills/goutoujunshi/`），并可选接入「恋爱话术88」候选话术作为参考素材
 - **文本输入**：通过 Interception 驱动发送键鼠事件，或写剪贴板后 Ctrl+V；中文可用内置五笔86码表逐字输入
 - **运行控制**：回复概率、每小时 / 每天上限、冷却时间、免打扰时段、按联系人的上下文记忆
 
@@ -135,7 +136,20 @@
 | 群聊 | 开关、策略、回复率、白名单 |
 | 违禁词 | 开关、词表、匹配模式、替换方式 |
 | 人工接管 | 开关、关键词、情绪分析、提示音、冷却 |
+| 话术库 | 开关、参考条数（默认 3）、超时、群聊开关、缓存时长 |
 | 窗口 | 平台区域、DPI 缩放、窗口类名/标题 |
+
+### 恋爱话术库 + 恋爱军师技能（可选）
+
+按对方最新消息，从「恋爱话术88」会员接口检索候选话术，默认取 3 组（其中 1 组来自「AI智聊导师」）。候选只作参考素材，不再原话发送；最终回复由生成模型结合技能资料改写。候选里和自己最近说过的话重复、凭空引入的词、以及打压/服从性测试/索要钱财等操控红线会自动丢弃。
+
+在「聊天模式」里启用「恋爱军师」模式（或编辑任意模式并勾选「恋爱军师技能」）后，每次回复会加载 `skills/goutoujunshi/` 的运行时内核，并按当前对话检索 1–2 篇技能资料。技能只对私聊生效，群聊不生效；启用技能的模式会强制走文本生成，不使用全模态统一调用。操控、危机、法律、书单和纯工具类资料不参与自动检索（文件仍随包保留），名单见 `python/ai/skill_loader.py` 的 `EXCLUDED_REFERENCE_FILES`。
+
+1. 复制 `config/script_lookup.example.json` 为 `config/script_lookup.json`，填入账号密码。打包版放在 `%APPDATA%\LinYuanClaw\config\script_lookup.json`。该文件已被 `.gitignore` 忽略，不会入库
+2. 在 `config.json` 中设置 `"script_lookup_enabled": true`
+3. 默认只对私聊生效；需要群聊参考时把 `"script_lookup_apply_group"` 设为 `true`
+
+接口超时或异常时会自动跳过，不影响正常自动回复。
 
 ---
 
@@ -207,6 +221,7 @@ linyuanclaw/
 │   ├── assets/               图标（含手机页图标）
 │   ├── i18n_strings.js       四语言文案
 │   └── auth_client.js        授权客户端
+├── skills/goutoujunshi/      第三方恋爱军师技能资料（MIT，来源见 SOURCE.md）
 ├── python/                   Python 后端
 │   ├── main.py               FastAPI 入口（:9527）
 │   ├── build_secure.py       Cython + PyInstaller 构建脚本

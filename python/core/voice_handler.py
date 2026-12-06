@@ -116,6 +116,22 @@ def _press_escape():
     time.sleep(0.25)
 
 
+def _ensure_foreground(wh, hwnd):
+    """右键前确认目标窗口在前台，避免点到上层窗口。"""
+    if user32.GetForegroundWindow() == hwnd:
+        return True
+    try:
+        wh.bring_to_front(hwnd)
+    except Exception as e:
+        logger.warning("激活目标窗口失败: %s", e)
+    time.sleep(0.4)
+    fg = user32.GetForegroundWindow()
+    if fg == hwnd:
+        return True
+    logger.warning("目标窗口不在前台（当前前台 hwnd=%s），跳过鼠标点击以免点错窗口", fg)
+    return False
+
+
 def _menu_has_convert(hwnd, screen_x, screen_y):
     """右键后 OCR 检查菜单里是否有「转文字」。
 
@@ -160,7 +176,10 @@ def _menu_has_convert(hwnd, screen_x, screen_y):
     img = cv2.resize(img, None, fx=2.0, fy=2.0, interpolation=cv2.INTER_CUBIC)
     texts = [t for _, _, t, _ in _ocr_texts(img, scale=2.0)]
     joined = "".join(texts)
-    return "转文字" in joined
+    found = "转文字" in joined
+    if not found:
+        logger.warning("右键菜单未找到「转文字」，OCR 文本: %s", joined[:160])
+    return found
 
 
 def convert_voices(c, count=1, max_attempts=2):
@@ -202,14 +221,23 @@ def convert_voices(c, count=1, max_attempts=2):
         for attempt in range(max_attempts):
             img = capture_chat_image(wh, prefer_background=True)
             if img is None:
+                logger.warning("语音转文字: 第 %d 条第 %d 次截图失败", idx + 1, attempt + 1)
                 continue
             durations = find_voice_durations(img, chat_rect)
+            if not durations:
+                logger.warning("聊天区未识别到语音时长文本（可能不是语音、已滚动或 OCR 失败）")
+                return {"ok": False, "converted": converted, "reason": "no_voice_duration_found"}
             if len(durations) <= idx:
-                break
+                logger.warning("语音数量不足: 识别到 %d 条，请求第 %d 条", len(durations), idx + 1)
+                return {"ok": False, "converted": converted, "reason": "fewer_voices_than_requested"}
             target = durations[idx]
+            logger.info("语音目标 #%d: 时长=%s 位置=(%d,%d)，共识别到 %d 条",
+                        idx + 1, target["duration"], target["x"], target["y"], len(durations))
             # 第一次点时长本身，第二次稍微往气泡中间偏移
             click_x = target["x"] - (0 if attempt == 0 else 60)
             click_y = target["y"]
+            if not _ensure_foreground(wh, hwnd):
+                return {"ok": False, "converted": converted, "reason": "window_not_foreground"}
             _right_click(click_x, click_y)
             if _menu_has_convert(hwnd, click_x, click_y):
                 _press_enter()
@@ -219,8 +247,9 @@ def convert_voices(c, count=1, max_attempts=2):
             _press_escape()
 
         if not done:
-            logger.warning("语音转文字失败: 第 %d 条, 已成功 %d 条", idx + 1, converted)
-            return {"ok": False, "converted": converted, "reason": "convert_failed"}
+            logger.warning("语音转文字失败: 第 %d 条, 已成功 %d 条（右键菜单未识别到「转文字」）",
+                           idx + 1, converted)
+            return {"ok": False, "converted": converted, "reason": "menu_without_convert"}
 
     logger.info("语音转文字完成: %d 条", converted)
     return {"ok": True, "converted": converted, "reason": ""}

@@ -18,8 +18,24 @@ python/logs/
 config/config_user_*.json
 # 手机配对设备令牌（运行时生成，禁止入库）
 data/mobile_devices.json
+
+# 个人聊天数据（隐私，禁止入库）
+data/chat_memory.json
+data/group_memory.json
+data/group_member_counts.json
+data/contact_identities.json
+data/contact_ids.json
+data/self_identity.json
+data/token_stats.json
+
+# 知识库内容与索引（本地资料，不入库；只保留 meta.json 结构）
+data/knowledge_base/*
+!data/knowledge_base/meta.json
 # 本地配置副本（可能含 API Key，代码不引用此路径）
 python/config/config.json
+
+# 话术库账号凭据（本地私有，禁止入库）
+config/script_lookup.json
 
 # ============== 调试文件 ==============
 python/config/debug/

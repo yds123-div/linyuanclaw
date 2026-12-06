@@ -21,6 +21,17 @@ _MODES: Dict[str, dict] = {}
 _ACTIVE_MODE: str = ""  # 当前激活的模式名称，空=日常聊天（默认）
 _MODE_ENABLED: bool = True  # 模式功能总开关，False=完全不使用模式
 
+# 内置「恋爱军师」模式：启用后回复时加载狗头军师技能资料
+_MENTOR_MODE = {
+    "name": "恋爱军师",
+    "description": "加载狗头军师技能资料，提升恋爱/暧昧聊天的回复质量",
+    "system_prompt_addon": "恋爱聊天场景：真诚、自然、尊重边界，像真人一样回一句话。",
+    "context": "",
+    "enabled": True,
+    "knowledge_files": [],
+    "skill_enabled": True,
+}
+
 
 def _ensure_data_dir() -> None:
     _DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -44,6 +55,13 @@ def _load_modes() -> None:
                 _MODES = data
                 _ACTIVE_MODE = ""
                 _MODE_ENABLED = True
+            # 老配置文件没有内置「恋爱军师」模式时补上，不覆盖用户已有模式
+            if "恋爱军师" not in _MODES:
+                _MODES["恋爱军师"] = dict(_MENTOR_MODE)
+                try:
+                    _save_modes()
+                except Exception as save_exc:
+                    logger.warning("写入内置恋爱军师模式失败: %s", save_exc)
             logger.info("已加载聊天模式，数量: %d", len(_MODES))
     except Exception as exc:
         logger.warning("加载聊天模式失败: %s", exc)
@@ -60,6 +78,7 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你和对方是朋友关系，语气轻松自然，可以适当开玩笑。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
         "销售模式": {
             "name": "销售模式",
@@ -67,6 +86,7 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你是一名专业的销售人员，主动了解客户需求，推荐合适的产品，语气热情但不强求。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
         "客服模式": {
             "name": "客服模式",
@@ -74,7 +94,9 @@ def _init_default_modes() -> None:
             "system_prompt_addon": "你是一名专业的客服人员，态度礼貌、耐心，先安抚客户情绪再解决问题，使用敬语。",
             "context": "",
             "enabled": True,
+            "knowledge_files": [],
         },
+        "恋爱军师": dict(_MENTOR_MODE),
     }
     _save_modes()
 
@@ -142,9 +164,25 @@ def save_mode(old_name: str, mode_data: dict) -> Optional[dict]:
     """保存/更新模式，返回保存后的数据"""
     global _ACTIVE_MODE
     try:
-        allowed = {"name", "description", "system_prompt_addon", "context", "enabled"}
-        cleaned = {k: str(v).strip() if k != "enabled" else bool(v)
-                   for k, v in mode_data.items() if k in allowed}
+        allowed = {"name", "description", "system_prompt_addon", "context", "enabled",
+                   "knowledge_files", "skill_enabled"}
+        cleaned = {}
+        for key, value in mode_data.items():
+            if key not in allowed:
+                continue
+            if key in ("enabled", "skill_enabled"):
+                cleaned[key] = bool(value)
+            elif key == "knowledge_files":
+                if isinstance(value, list):
+                    files = [str(item).strip() for item in value if str(item).strip()]
+                elif isinstance(value, str) and value.strip():
+                    files = [value.strip()]
+                else:
+                    files = []
+                # 去重但保持顺序
+                cleaned[key] = list(dict.fromkeys(files))
+            else:
+                cleaned[key] = str(value).strip()
         if not cleaned.get("name"):
             logger.warning("save_mode: 模式名称为空")
             return None
@@ -202,6 +240,19 @@ def build_mode_context() -> str:
     return "\n".join(parts)
 
 
+def get_active_knowledge_files() -> List[str]:
+    """当前激活模式绑定的知识库文件；模式总开关关闭/未激活时返回空。"""
+    if not _MODE_ENABLED or not _ACTIVE_MODE:
+        return []
+    mode = get_mode(_ACTIVE_MODE)
+    if not mode:
+        return []
+    files = mode.get("knowledge_files") or []
+    if isinstance(files, str):
+        files = [files]
+    return [str(f).strip() for f in files if str(f).strip()]
+
+
 def get_mode_system_prompt_addon() -> str:
     """获取当前模式的 system prompt 附加内容。总开关关闭时返回空。"""
     if not _MODE_ENABLED or not _ACTIVE_MODE:
@@ -210,6 +261,16 @@ def get_mode_system_prompt_addon() -> str:
     if not mode:
         return ""
     return mode.get("system_prompt_addon", "").strip()
+
+
+def is_skill_enabled() -> bool:
+    """当前激活模式是否启用恋爱军师技能。模式总开关关闭时返回 False。"""
+    if not _MODE_ENABLED or not _ACTIVE_MODE:
+        return False
+    mode = get_mode(_ACTIVE_MODE)
+    if not mode:
+        return False
+    return bool(mode.get("skill_enabled", False))
 
 
 # 启动时加载

@@ -52,6 +52,8 @@ _full_collect_packages = [
 datas = [
     # 前端静态文件（FastAPI 挂载用）
     (os.path.join(PYTHON_DIR, '..', 'frontend'), 'frontend'),
+    # 恋爱军师技能资料（运行时按需读取）
+    (os.path.join(PYTHON_DIR, '..', 'skills', 'goutoujunshi'), 'skills/goutoujunshi'),
     # 配置文件模板
     (os.path.join(PYTHON_DIR, '..', 'config', 'config.json'), 'config'),
     # 五笔码表（RPA 输入用）
@@ -116,7 +118,7 @@ hiddenimports.extend([
     'api.auth_middleware',
     'ai', 'ai.vision_analyzer', 'ai.reply_generator', 'ai.chat_memory',
     'ai.human_transfer', 'ai.chat_modes', 'ai.knowledge_base',
-    'ai.token_stats_storage',
+    'ai.script_lookup', 'ai.skill_loader', 'ai.token_stats_storage',
     'detection', 'detection.message_monitor', 'detection.red_dot_detector',
     'detection.rate_limiter', 'detection.bubble_verifier',
     'detection.debug_recorder',

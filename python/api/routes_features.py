@@ -18,6 +18,7 @@ def register_feature_routes(app):
         list_files as kb_list_files,
         delete_file as kb_delete_file,
         get_total_chars as kb_get_total_chars,
+        load_chunks as kb_load_chunks,
     )
     from ai.token_stats_storage import (
         get_all_stats, reset_current as _reset_token_current,
@@ -105,6 +106,53 @@ def register_feature_routes(app):
         if not result.get("ok"):
             return JSONResponse(status_code=404, content=result)
         return result
+
+    @app.post("/api/knowledge/retrieve")
+    async def api_knowledge_retrieve(body: dict):
+        """测试检索：输入一句话，返回命中的章节块（供前端调试面板使用）。"""
+        query = str(body.get("query", "")).strip()
+        files = body.get("files")
+        if isinstance(files, str):
+            files = [files]
+        if not isinstance(files, list):
+            files = None
+        try:
+            top_k = int(body.get("top_k", 5) or 5)
+        except Exception:
+            top_k = 5
+        top_k = max(1, min(top_k, 20))
+        if not query:
+            return {"ok": False, "error": "query 不能为空", "results": []}
+        try:
+            from ai.knowledge_retrieval import retrieve
+            results = retrieve(query, files, top_k=top_k, max_chars=6000)
+        except Exception as e:
+            G.logger.error("知识库测试检索失败: %s", e)
+            return {"ok": False, "error": str(e), "results": []}
+        for item in results:
+            item["preview"] = (item.pop("text", "") or "")[:400]
+        return {"ok": True, "results": results}
+
+    @app.get("/api/knowledge/sections")
+    async def api_knowledge_sections(filename: str = ""):
+        """返回知识库章节目录（测试面板展示用）。"""
+        if filename:
+            files = [filename]
+        else:
+            files = [f.get("filename", "") for f in kb_list_files()]
+        try:
+            chunks = kb_load_chunks([f for f in files if f])
+        except Exception as e:
+            G.logger.error("读取知识库目录失败: %s", e)
+            return {"ok": False, "error": str(e), "sections": []}
+        sections = [{
+            "id": c.get("id", ""),
+            "file": c.get("file", ""),
+            "path": c.get("path", []),
+            "char_count": c.get("char_count", 0),
+            "sensitive": c.get("sensitive", []),
+        } for c in chunks]
+        return {"ok": True, "sections": sections}
 
     # ==================== Token 统计 API ====================
 

@@ -49,7 +49,6 @@ class ConfigUpdate(BaseModel):
     max_english_reply_len: int = 200
     product_recommend_enabled: bool = False
     products: list = []
-    knowledge_base_enabled: bool = False
     auto_fetch_contact_id: bool = False
     opencv_bubble_enabled: bool = True
     contact_id_screenshot_enabled: bool = True
@@ -427,7 +426,6 @@ def register_core_routes(app):
             "memory_max_storage_gb": c.get("memory_max_storage_gb", 5.0),
             "product_recommend_enabled": c.get("product_recommend_enabled", False),
             "products": c.get("products", []),
-            "knowledge_base_enabled": c.get("knowledge_base_enabled", False),
             "auto_fetch_contact_id": c.get("auto_fetch_contact_id", False),
             "opencv_bubble_enabled": c.get("opencv_bubble_enabled", True),
             "contact_id_screenshot_enabled": c.get("contact_id_screenshot_enabled", True),
@@ -496,7 +494,7 @@ def register_core_routes(app):
         c["max_chinese_reply_len"] = update.max_chinese_reply_len
         c["max_english_reply_len"] = update.max_english_reply_len
         c["product_recommend_enabled"] = update.product_recommend_enabled
-        c["products"] = update.products; c["knowledge_base_enabled"] = update.knowledge_base_enabled
+        c["products"] = update.products
         c["auto_fetch_contact_id"] = update.auto_fetch_contact_id
         c["opencv_bubble_enabled"] = update.opencv_bubble_enabled
         c["contact_id_screenshot_enabled"] = update.contact_id_screenshot_enabled

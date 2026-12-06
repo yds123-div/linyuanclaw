@@ -307,7 +307,7 @@ def register_preview_routes(app):
             # 模拟识别结果
             simulated_result = {
                 "contact_name": contact_name,
-                "messages": [{"role": "other", "text": message_text, "sender": contact_name}],
+                "messages": [{"role": "other", "content": message_text, "sender": contact_name}],
                 "is_group": is_group,
                 "group_member_count": 3 if is_group else 0,
             }
@@ -321,6 +321,12 @@ def register_preview_routes(app):
                 return {"code": -1, "message": f"AI配置错误: {config_error}"}
 
             _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
+            _skill = {"core": "", "reference": ""}
+            try:
+                from ai.skill_loader import build_skill_prompt
+                _skill = build_skill_prompt(simulated_result["messages"], is_group=is_group)
+            except Exception as skill_exc:
+                logger.warning("预览加载恋爱军师技能失败: %s", skill_exc)
             reply = generate_reply(
                 messages=simulated_result["messages"],
                 api_key=_chat_key,
@@ -329,6 +335,8 @@ def register_preview_routes(app):
                 system_prompt=c.get("system_prompt", ""),
                 contact_name=contact_name,
                 is_group=is_group,
+                skill_core=_skill.get("core") or None,
+                skill_reference=_skill.get("reference") or None,
             )
 
             return {

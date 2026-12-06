@@ -201,6 +201,9 @@ def build_context_for_reply(contact: str, max_context: int = 20, is_group: bool 
         content = str(item.get("content", "")).strip()
         if not content:
             continue
+        # 语音占位符和语音兜底话术不进入 AI 上下文，避免 AI 复读或拿占位符当内容
+        if content.startswith("[语音") or "不方便听语音" in content:
+            continue
         # 提取时间戳，格式化为 年-月-日 时:分
         ts = item.get("timestamp", "")
         time_tag = ""
