@@ -9,7 +9,7 @@
 把刚回复的会话取消选中。这样对方再回复时，原会话行会重新出现未读角标，
 5 秒一次的角标轮询就能接住。
 
-如果当前可见列表全都有未读角标，就向下滚动最多 3 屏继续找；
+如果当前可见列表全都有未读角标，就向下小步滚动（每次 2 格）最多 3 屏继续找；
 仍然找不到已读行，就记录日志并放弃本次脱钩。
 """
 import logging
@@ -19,6 +19,11 @@ logger = logging.getLogger("web_disengage")
 
 # Soul 网页版会话行高（逻辑像素，100% 缩放）
 DEFAULT_ROW_HEIGHT = 82
+
+# 小步慢滚，避免列表还没渲染完就滚过头
+SCROLL_STEP_NOTCHES = 2
+SCROLL_SETTLE_SECONDS = 0.35
+NOTCHES_PER_SCREEN = 8
 
 
 def choose_read_row_y(dots, contact_rect, row_height, exclude_y=None):
@@ -126,8 +131,9 @@ def disengage_web_chat(c, max_scroll_screens=3, debug=False):
     total_notches = 0
     chosen_y = None
     last_dots = []
+    max_notches = max_scroll_screens * NOTCHES_PER_SCREEN
 
-    for screen_idx in range(max_scroll_screens + 1):
+    while True:
         cap = window_capture.capture_rect(hwnd, contact_rect)
         img = cap.get("image")
         dots = []
@@ -146,16 +152,16 @@ def disengage_web_chat(c, max_scroll_screens=3, debug=False):
 
         if chosen_y is not None:
             break
-        if screen_idx >= max_scroll_screens:
+        if total_notches >= max_notches:
             break
 
-        logger.info("脱钩：当前可见会话全部有未读角标，向下滚动一屏继续找")
-        if not executor.scroll_at(cx, cy, "down", times=8):
+        logger.info("脱钩：当前可见会话全部有未读角标，向下小步滚动继续找")
+        if not executor.scroll_at(cx, cy, "down", times=SCROLL_STEP_NOTCHES):
             result["error"] = "scroll-failed"
             break
-        total_notches += 8
-        result["scrolled_screens"] = screen_idx + 1
-        time.sleep(0.35)
+        total_notches += SCROLL_STEP_NOTCHES
+        result["scrolled_screens"] = total_notches // NOTCHES_PER_SCREEN
+        time.sleep(SCROLL_SETTLE_SECONDS)
 
     if chosen_y is None:
         if total_notches:

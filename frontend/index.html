@@ -1712,6 +1712,13 @@ input[type="range"]::-moz-range-thumb{
                           </div>
                           <div style="font-size:11px;opacity:.5;margin-top:4px;" data-i18n="settings.mode_knowledge_hint">勾选后，只有该模式激活时才会检索这些文件；群聊不生效。</div>
                         </div>
+                        <div class="form-group full">
+                          <label class="label" data-i18n="settings.mode_mentor_skill">恋爱军师技能</label>
+                          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+                            <input type="checkbox" id="modeSkillEnabled" class="mode-toggle">
+                            <span data-i18n="settings.mode_mentor_skill_hint">启用后，该模式回复时加载内置恋爱军师提示词（仅私聊生效，群聊不生效）</span>
+                          </label>
+                        </div>
                       </div>
                       <div style="display:flex;gap:8px;margin-top:12px;">
                         <button id="saveModeBtn" class="glass-btn primary" onclick="saveModeEdit()" data-i18n="common.save">保存</button>
@@ -4875,6 +4882,7 @@ async function openAddModeDialog(){
   $('modeDesc').value='';
   $('modeSystemAddon').value='';
   $('modeContext').value='';
+  $('modeSkillEnabled').checked=false;
   $('modeKnowledgeFiles').innerHTML='<span style="opacity:.5;">加载中...</span>';
   $('modeEditTitle').textContent='新增模式';
   $('modeEditArea').style.display='block';
@@ -4890,6 +4898,7 @@ async function openModeEdit(name){
   $('modeDesc').value=m.description||'';
   $('modeSystemAddon').value=m.system_prompt_addon||'';
   $('modeContext').value=m.context||'';
+  $('modeSkillEnabled').checked=!!m.skill_enabled;
   $('modeKnowledgeFiles').innerHTML='<span style="opacity:.5;">加载中...</span>';
   $('modeEditTitle').textContent=`编辑模式：${name}`;
   $('modeEditArea').style.display='block';
@@ -4911,6 +4920,7 @@ async function saveModeEdit(){
     system_prompt_addon:$('modeSystemAddon').value.trim(),
     context:$('modeContext').value.trim(),
     knowledge_files:collectModeKnowledgeFiles(),
+    skill_enabled:$('modeSkillEnabled').checked,
     enabled:true
   };
   if(!payload.name){showToast('模式名称不能为空','error');return;}
@@ -8087,6 +8097,8 @@ function applyFeatureTier(){
       var el=document.getElementById(id);
       if(el){el.setAttribute('readonly','true');el.setAttribute('tabindex','-1');}
     });
+    var skillToggle=document.getElementById('modeSkillEnabled');
+    if(skillToggle){skillToggle.disabled=true;}
     // 锁定模式下拉框
     var modeSel=$('modeQuickSelect');
     if(modeSel){modeSel.disabled=true;}
@@ -8104,6 +8116,8 @@ function applyFeatureTier(){
     });
     var _modeSel=$('modeQuickSelect');
     if(_modeSel){_modeSel.disabled=false;}
+    var _skillToggle=document.getElementById('modeSkillEnabled');
+    if(_skillToggle){_skillToggle.disabled=false;}
   }
 
   console.log('[FeatureTier] 当前等级:', tier, isPremium ? '(升级版)' : '(普通版)');

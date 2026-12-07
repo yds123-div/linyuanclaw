@@ -17,6 +17,15 @@
       "knowledge_files": [
         "型男撩妹套路话术.docx"
       ]
+    },
+    "恋爱军师": {
+      "name": "恋爱军师",
+      "description": "加载内置恋爱军师提示词，提升恋爱/暧昧聊天的回复质量",
+      "system_prompt_addon": "恋爱聊天场景：真诚、自然、尊重边界，像真人一样回一句话。",
+      "context": "",
+      "enabled": true,
+      "knowledge_files": [],
+      "skill_enabled": true
     }
   },
   "active_mode": "",

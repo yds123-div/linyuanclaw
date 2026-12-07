@@ -62,17 +62,6 @@ def _build_knowledge_reference(messages, is_group: bool = False) -> str:
             return ""
 
 
-def _build_script_reference(messages, is_group: bool = False) -> str:
-    """按对方最新消息检索恋爱话术库，生成参考片段。
-
-    失败开放：未配置、超时或接口异常时返回空串，绝不阻断自动回复。
-    """
-    try:
-        from ai.script_lookup import build_reference_text
-        return build_reference_text(messages, is_group=is_group)
-    except Exception as e:
-        logger.warning("话术库检索失败，已跳过: %s", e)
-        return ""
 
 
 def get_chat_token_stats() -> dict:
@@ -170,6 +159,23 @@ def _synonym_replace(text: str, hit_words: List[str], api_key: str,
     return text
 
 
+_NEGATIVE_MARKERS = (
+    "神经", "不喜欢", "无语", "别这样", "别说了", "烦", "恶心",
+    "讨厌", "滚", "不要",
+)
+
+
+def _negative_context(messages) -> bool:
+    """最近几条对方消息里是否出现反感/拒绝信号。"""
+    for message in (messages or [])[-8:]:
+        if str(message.get("role", "")).strip() == "self":
+            continue
+        text = str(message.get("content", ""))
+        if any(marker in text for marker in _NEGATIVE_MARKERS):
+            return True
+    return False
+
+
 def generate_reply(
     messages: List[Dict[str, str]],
     api_key: str,
@@ -191,6 +197,10 @@ def generate_reply(
     banned_words: Optional[List[str]] = None,
     banned_words_mode: str = "exact",
     banned_words_action: str = "star",
+    reference_hint: Optional[Dict] = None,
+    skill_core: Optional[str] = None,
+    skill_reference: Optional[str] = None,
+    mentor_ledger: Optional[str] = None,
 ) -> Optional[str]:
     if not api_key or not messages:
         return None
@@ -258,6 +268,9 @@ def generate_reply(
 
     # 构建 system messages
     system_messages = [{"role": "system", "content": system_prompt or DEFAULT_SYSTEM_PROMPT}]
+    # 恋爱军师技能内核（策略层，不改变最后的字数/口吻要求）
+    if skill_core:
+        system_messages.append({"role": "system", "content": skill_core})
     # 模式 system prompt 附加内容（语气/角色指引）
     if mode_system_addon:
         system_messages.append({"role": "system", "content": mode_system_addon})
@@ -338,18 +351,53 @@ def generate_reply(
     if _kb_text:
         user_parts.append(_kb_text)
 
-    # 恋爱话术库参考（按对方最新消息检索，默认仅私聊）
-    _script_text = _build_script_reference(messages, is_group=is_group)
-    _script_triggered = bool(_script_text)
-    if _script_text:
-        user_parts.append(_script_text)
+    # 话术候选：只作可选素材，用不用由技能/生成模型判断
+    if reference_hint:
+        _hint_candidates = reference_hint.get("candidates")
+        if not _hint_candidates:
+            _hint_candidates = [{
+                "query": reference_hint.get("query", ""),
+                "lines": reference_hint.get("lines") or [],
+            }]
+        _hint_lines = ["【话术候选素材】下面是候选话术，只是可选参考，不要求采用："]
+        for _i, _cand in enumerate(_hint_candidates, 1):
+            _hint_lines.append(f"[{_i}] 对方说：{_cand.get('query', '')}")
+            _hint_lines.extend(f"    - {line}" for line in (_cand.get("lines") or []))
+        _hint_lines.append(
+            "要求：结合当前对话，只生成一句口语化回复，最多 20 个字；"
+            "候选与当前语境不符就直接忽略，不要硬套，不要照抄；"
+            "不要使用“小仙女”“神”“月老”“命中注定”等词；"
+            "不要总结、不要讲道理、不要礼貌收尾；可以问一个具体的小问题，但不要连续追问或查户口。"
+        )
+        user_parts.append("\n".join(_hint_lines))
+
+    # 恋爱军师参考资料（旧接口保留；当前由内核负责评分，reference 为空）
+    if skill_reference:
+        user_parts.append(skill_reference)
+
+    # 本轮话题账本：上一类、连续条数、当前话题与连续条数
+    if mentor_ledger:
+        user_parts.append(mentor_ledger)
+
+    if _negative_context(messages):
+        user_parts.append(
+            "【情绪提示】对方刚刚表现出反感/拒绝。本轮先收住：简短承认、道歉或换话题，"
+            "不要继续调情，不要反问。"
+        )
+
+    user_parts.append(
+        "【表达要求】你是一个普通男生在聊天，不是 AI 助手。只输出一句口语化回复，"
+        "最多 20 个字，能短则短；不要用“其实/不过/总之/总的来说”，不要总结、不要讲道理、"
+        "不要书面语、不要排比；可以问一个具体的小问题，但不要连续追问或查户口；不要解释、不要 AI 腔；"
+        "像随手打字，可以用“嗯/行/哈哈/啊”这种短反应。"
+    )
 
     _final_user_msg = "\n\n".join(user_parts)
-    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s, 话术库: %s",
+    logger.info("发送给AI的user消息长度: %d 字符, 语言设置: %s, 自动检测: %s, 产品推荐: %s, 知识库: %s, 恋爱军师: %s",
                 len(_final_user_msg), reply_language, _auto_detected_lang or "无",
                 "触发" if _product_triggered else "未触发",
                 "触发" if _kb_triggered else "未触发",
-                "触发" if _script_triggered else "未触发")
+                "触发" if skill_reference else ("内核" if skill_core else "未触发"))
 
     payload = {
         "model": model or "qwen-plus",
@@ -636,11 +684,6 @@ def generate_unified_reply(
     _kb_text = _build_knowledge_reference(messages or [], is_group=is_group)
     if _kb_text:
         user_text_parts.append(_kb_text)
-
-    # 恋爱话术库参考（按对方最新消息检索，默认仅私聊）
-    _script_text = _build_script_reference(messages or [], is_group=is_group)
-    if _script_text:
-        user_text_parts.append(_script_text)
 
     user_content = [
         {"type": "text", "text": "\n\n".join(user_text_parts)},

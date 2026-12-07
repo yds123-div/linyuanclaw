@@ -161,6 +161,27 @@ For details, see the source links provided.
 
 ---
 
+## Skill-derived Prompts
+
+23. goutoujunshi - 狗头军师（恋爱军师提示词来源）
+    Source: https://github.com/shengjidaguai-china/goutoujunshi
+    Version: 6db7354
+    License: MIT License
+    Copyright (c) 2026 powerycy
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+    The runtime prompt at python/ai/prompts/mentor_skill_core.md is derived from
+    the upstream skill and loaded by the 「恋爱军师」 chat mode. The upstream MIT
+    license is reproduced at python/ai/prompts/LICENSE.goutoujunshi.
+
+---
+
 USAGE NOTES
 -----------
 

@@ -119,8 +119,55 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
     try:
         _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
 
+        # ===== 恋爱话术：候选只作参考，最终由技能/生成模型取舍 =====
+        _reference_hint = None
+        _candidates = []
+        try:
+            from ai.script_lookup import fetch_candidates, filter_candidates
+            _candidates = fetch_candidates(messages, is_group=is_group)
+            if _candidates:
+                _candidates = filter_candidates(_candidates, messages)
+            if _candidates:
+                _reference_hint = {"candidates": _candidates}
+                G.logger.info("话术候选 %d 组，作为参考素材交给技能生成",
+                              len(_candidates))
+            else:
+                G.logger.info("无可用话术候选，走技能/普通 AI 回复")
+        except Exception as e:
+            G.logger.warning("话术候选获取失败: %s", e)
+            _reference_hint = None
+
+        # ===== 恋爱军师技能：仅私聊 + 模式启用时加载 =====
+        _skill_core = ""
+        _skill_reference = ""
+        _skill_enabled = False
+        try:
+            from ai.chat_modes import is_skill_enabled
+            _skill_enabled = is_skill_enabled()
+        except Exception as e:
+            G.logger.warning("恋爱军师技能开关读取失败: %s", e)
+        _skill_active = _skill_enabled and not is_group
+        if _skill_active:
+            try:
+                from ai.skill_loader import build_skill_prompt
+                _skill = build_skill_prompt(messages, is_group=is_group)
+                _skill_core = _skill.get("core", "")
+                _skill_reference = _skill.get("reference", "")
+            except Exception as e:
+                G.logger.warning("恋爱军师技能加载失败: %s", e)
+
+        _mentor_ledger = ""
+        if _skill_active:
+            try:
+                from ai.mentor_topic_ledger import build_hint
+                _mentor_ledger = build_hint(contact_name)
+            except Exception as e:
+                G.logger.warning("话题账本读取失败: %s", e)
+
         # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
-        if c.get("model_mode") == "unified":
+        # 有候选素材或启用恋爱军师时走文本生成，才能把参考素材带进提示词
+        if (c.get("model_mode") == "unified"
+                and not _reference_hint and not _skill_active):
             _unified_result = _handle_unified_mode(
                 c,
                 contact_name=contact_name,
@@ -156,6 +203,10 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 banned_words=c.get("banned_words", []) if c.get("banned_words_enabled", False) else [],
                 banned_words_mode=c.get("banned_words_mode", "exact"),
                 banned_words_action=c.get("banned_words_action", "star"),
+                reference_hint=_reference_hint,
+                skill_core=_skill_core or None,
+                skill_reference=_skill_reference or None,
+                mentor_ledger=_mentor_ledger or None,
             )
     except Exception as e:
         G.logger.error("生成回复失败: %s", e)
@@ -170,20 +221,35 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
         G.logger.info("已收到停止信号，取消发送回复")
         return False
 
-    G.logger.info("开始发送回复: %s", reply[:50])
+    _lines_to_send = [reply]
+    G.logger.info("开始发送回复: %s", " / ".join(_lines_to_send)[:80])
     _vision_key, _vision_model, _vision_url = get_active_model_config(c, "vision")
-    ok = G.rpa_executor.send_message(
-        reply,
-        speed_min=c.get("typing_speed_min", 50),
-        speed_max=c.get("typing_speed_max", 150),
-        api_key=_vision_key,
-        vision_model=_vision_model,
-        vision_base_url=_vision_url,
-        input_mode=c.get("input_mode", "wubi"),
-        mixed_threshold=c.get("mixed_threshold", 20),
-        english_paste_threshold=c.get("english_paste_threshold", 50),
-    )
-    G.logger.info("rpa_executor.send_message 返回: %s", ok)
+    _sent_lines = []
+    for _line_idx, _line in enumerate(_lines_to_send):
+        if not G.is_running:
+            G.logger.info("已收到停止信号，取消剩余回复")
+            break
+        _ok_line = G.rpa_executor.send_message(
+            _line,
+            speed_min=c.get("typing_speed_min", 50),
+            speed_max=c.get("typing_speed_max", 150),
+            api_key=_vision_key,
+            vision_model=_vision_model,
+            vision_base_url=_vision_url,
+            input_mode=c.get("input_mode", "wubi"),
+            mixed_threshold=c.get("mixed_threshold", 20),
+            english_paste_threshold=c.get("english_paste_threshold", 50),
+        )
+        G.logger.info("rpa_executor.send_message 返回: %s (%d/%d)",
+                      _ok_line, _line_idx + 1, len(_lines_to_send))
+        if not _ok_line:
+            break
+        _sent_lines.append(_line)
+        if _line_idx < len(_lines_to_send) - 1:
+            time.sleep(random.uniform(0.6, 1.0))
+    ok = bool(_sent_lines)
+    if ok and len(_sent_lines) < len(_lines_to_send):
+        G.logger.warning("部分气泡发送失败: %d/%d", len(_sent_lines), len(_lines_to_send))
     
     if ok:
         # 网页平台：发送成功后才把对方消息标记为已回复
@@ -198,21 +264,29 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 G.logger.warning("网页消息标记已回复失败: %s", e)
 
         _chat_key2, _chat_model2, _chat_url2 = get_active_model_config(c, "chat")
-        if c.get("enable_memory", True) and reply:
+        if c.get("enable_memory", True) and _sent_lines:
             G.logger.debug("回复成功，保存回复内容到记忆...")
-            if is_group:
-                add_group_message(contact_name, "self", reply,
-                    api_key=_chat_key2,
-                    model=_chat_model2,
-                    base_url=_chat_url2)
-            else:
-                add_message_with_translation(contact_name, "self", reply,
-                    api_key=_chat_key2,
-                    model=_chat_model2,
-                    base_url=_chat_url2)
+            for _line in _sent_lines:
+                if is_group:
+                    add_group_message(contact_name, "self", _line,
+                        api_key=_chat_key2,
+                        model=_chat_model2,
+                        base_url=_chat_url2)
+                else:
+                    add_message_with_translation(contact_name, "self", _line,
+                        api_key=_chat_key2,
+                        model=_chat_model2,
+                        base_url=_chat_url2)
             G.logger.debug("回复内容保存完成")
+        if _skill_active:
+            try:
+                from ai.mentor_topic_ledger import record_reply
+                for _line in _sent_lines:
+                    record_reply(contact_name, _line)
+            except Exception as e:
+                G.logger.warning("话题账本更新失败: %s", e)
         G.rate_limiter.record_reply()
-        G.logger.info("自动回复成功: %s", reply)
+        G.logger.info("自动回复成功: %s", " / ".join(_sent_lines))
         return True
 
     G.logger.error("自动回复发送失败")

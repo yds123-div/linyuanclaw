@@ -321,6 +321,19 @@ def register_preview_routes(app):
                 return {"code": -1, "message": f"AI配置错误: {config_error}"}
 
             _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
+            _skill = {"core": "", "reference": ""}
+            try:
+                from ai.skill_loader import build_skill_prompt
+                _skill = build_skill_prompt(simulated_result["messages"], is_group=is_group)
+            except Exception as skill_exc:
+                logger.warning("预览加载恋爱军师技能失败: %s", skill_exc)
+            _ledger = ""
+            if _skill.get("core"):
+                try:
+                    from ai.mentor_topic_ledger import build_hint
+                    _ledger = build_hint(contact_name)
+                except Exception as ledger_exc:
+                    logger.warning("预览读取话题账本失败: %s", ledger_exc)
             reply = generate_reply(
                 messages=simulated_result["messages"],
                 api_key=_chat_key,
@@ -329,7 +342,16 @@ def register_preview_routes(app):
                 system_prompt=c.get("system_prompt", ""),
                 contact_name=contact_name,
                 is_group=is_group,
+                skill_core=_skill.get("core") or None,
+                skill_reference=_skill.get("reference") or None,
+                mentor_ledger=_ledger or None,
             )
+            if reply and _skill.get("core"):
+                try:
+                    from ai.mentor_topic_ledger import record_reply
+                    record_reply(contact_name, reply)
+                except Exception as ledger_exc:
+                    logger.warning("预览更新话题账本失败: %s", ledger_exc)
 
             return {
                 "code": 0,

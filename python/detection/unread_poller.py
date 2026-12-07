@@ -4,8 +4,8 @@
 
 不依赖目标进程的 HandleCount，而是按固定间隔截图会话列表，检测红色未读角标：
 - 有角标 → 触发一次自动回复流程
-- 列表没有角标但左侧「消息」按钮有角标 → 向下滚动会话列表继续找，最多 3 屏
-- 找到角标后保持当前滚动位置触发流程，处理结束后（resume）再滚回原处
+- 列表没有角标但左侧「消息」按钮有角标 → 先向上到顶，再向下，每次 2 格慢速扫描，上下各最多 5 屏
+- 找到角标后保持当前滚动位置触发流程，处理结束后（resume）按净滚动量恢复原处
 - 轮询本身不抢窗口焦点；只有真正处理消息时才由回复流程前置窗口
 """
 import hashlib
@@ -21,6 +21,12 @@ from core.conversation_cooldown import (
 )
 
 logger = logging.getLogger("unread_poller")
+
+# 滚动查找参数：小步慢滚，避免列表还没渲染完就滚过头
+SCROLL_STEP_NOTCHES = 2
+SCROLL_SETTLE_SECONDS = 0.35
+MAX_SCAN_SCREENS = 5
+NOTCHES_PER_SCREEN = 8
 
 
 def _image_fingerprint(img):
@@ -40,7 +46,7 @@ class UnreadPoller:
         self._paused = False
         self._thread = None
         self._last_trigger = 0.0
-        self._pending_restore = 0  # 触发后需要向上滚动的滚轮次数
+        self._pending_restore = 0  # 触发后需恢复的净滚轮次数：正=在下方需向上，负=在上方需向下
         self._last_scan = {}
         self._warned_missing_regions = False
 
@@ -239,7 +245,7 @@ class UnreadPoller:
             result["error"] = result["error"] or ("no-unread" if not nav_badge else "nav-only-scroll-no-result")
 
         # 调试扫描不触发流程，需要立即把列表滚回原处
-        if not trigger and self._pending_restore > 0:
+        if not trigger and self._pending_restore != 0:
             self._restore_scroll_if_needed()
 
         self._last_scan = result
@@ -248,65 +254,93 @@ class UnreadPoller:
     # ====== 滚动查找 ======
 
     def _scroll_scan(self, hwnd, contact_rect, sidebar, dpi, badge_cfg, baseline_img):
-        """导航有角标但列表无可见角标时，向下滚动最多 3 屏。"""
+        """导航有角标但列表无可见角标时，先向上到顶，再向下扫描。
+
+        每一步只滚 SCROLL_STEP_NOTCHES 格并截图；找到角标就停在当前位置，
+        处理结束后按净滚动量恢复原位。上下各最多 MAX_SCAN_SCREENS 屏。
+        """
         import core.globals as G
         from utils import window_capture
 
         left, top, right, bottom = contact_rect
         cx = (left + right) // 2
         cy = (top + bottom) // 2
-        notches_per_screen = 8
-        total_notches = 0
+        step = SCROLL_STEP_NOTCHES
+        max_steps = MAX_SCAN_SCREENS * (NOTCHES_PER_SCREEN // step)
+        net_notches = 0
         previous_fp = _image_fingerprint(baseline_img)
 
-        for _ in range(3):
-            if not G.rpa_executor:
-                break
-            if not G.rpa_executor.scroll_at(cx, cy, "down", times=notches_per_screen):
-                break
-            total_notches += notches_per_screen
-            time.sleep(0.35)
+        def scan_direction(direction, max_count):
+            nonlocal net_notches, previous_fp
+            for _ in range(max_count):
+                if not G.rpa_executor:
+                    return None, True
+                if not G.rpa_executor.scroll_at(cx, cy, direction, times=step):
+                    return None, True
+                net_notches += step if direction == "down" else -step
+                time.sleep(SCROLL_SETTLE_SECONDS)
 
-            cap = window_capture.capture_rect(hwnd, contact_rect)
-            img = cap.get("image")
-            if img is None:
-                break
-            fp = _image_fingerprint(img)
-            if fp == previous_fp:
-                logger.info("滚动后画面未变化，停止滚动查找")
-                break
-            previous_fp = fp
+                cap = window_capture.capture_rect(hwnd, contact_rect)
+                img = cap.get("image")
+                if img is None:
+                    return None, True
+                fp = _image_fingerprint(img)
+                if fp == previous_fp:
+                    logger.info("滚动后画面未变化，停止向%s继续查找",
+                                "下" if direction == "down" else "上")
+                    return None, True
+                previous_fp = fp
 
-            dots = G.red_dot_detector.detect_from_image(
-                img, contact_rect,
-                sidebar_range=sidebar, dpi_scale=dpi, badge_cfg=badge_cfg,
-            )
-            from core.conversation_cooldown import (
-    get_cooldown, row_fingerprint, row_identity_fingerprint,
-)
-            cooldown = get_cooldown()
-            dots = [
-                d for d in dots
-                if not (
-                    cooldown.is_cooled(row_fingerprint(img, contact_rect, d, dpi))
-                    or cooldown.is_cooled(row_identity_fingerprint(
-                        img, contact_rect, d, dpi_scale=dpi))
+                dots = G.red_dot_detector.detect_from_image(
+                    img, contact_rect,
+                    sidebar_range=sidebar, dpi_scale=dpi, badge_cfg=badge_cfg,
                 )
-            ]
-            if dots:
-                logger.info("向下滚动 %d 次后找到未读角标: %d 个", total_notches, len(dots))
-                # 触发流程需要在当前滚动位置看到该会话，处理结束 resume 时再滚回
-                self._pending_restore = total_notches
-                return dots, True
+                from core.conversation_cooldown import (
+                    get_cooldown, row_fingerprint, row_identity_fingerprint,
+                )
+                cooldown = get_cooldown()
+                dots = [
+                    d for d in dots
+                    if not (
+                        cooldown.is_cooled(row_fingerprint(img, contact_rect, d, dpi))
+                        or cooldown.is_cooled(row_identity_fingerprint(
+                            img, contact_rect, d, dpi_scale=dpi))
+                    )
+                ]
+                if dots:
+                    return dots, False
+            return None, False
 
-        if total_notches:
+        # 1) 先向上到顶
+        dots, stopped = scan_direction("up", max_steps)
+        if dots:
+            logger.info("向上滚动 %d 格后找到未读角标: %d 个",
+                        abs(net_notches), len(dots))
+            self._pending_restore = net_notches
+            return dots, True
+        if stopped:
+            logger.info("已到列表顶部或无法继续向上，开始向下扫描")
+
+        # 2) 从当前位置向下扫
+        dots, _ = scan_direction("down", max_steps)
+        if dots:
+            logger.info("向下扫描后找到未读角标: %d 个（净滚动 %d 格）",
+                        len(dots), net_notches)
+            self._pending_restore = net_notches
+            return dots, True
+
+        # 3) 没找到：恢复到原位
+        if net_notches:
+            restore_dir = "up" if net_notches > 0 else "down"
             if not G.rpa_executor or not G.rpa_executor.scroll_at(
-                    cx, cy, "up", times=total_notches):
-                logger.warning("滚动查找未找到角标，且滚回顶部失败")
-        return [], bool(total_notches)
+                    cx, cy, restore_dir, times=abs(net_notches)):
+                logger.warning("滚动查找未找到角标，且恢复滚动位置失败")
+            net_notches = 0
+        return [], True
 
     def _restore_scroll_if_needed(self):
-        if self._pending_restore <= 0:
+        offset = self._pending_restore
+        if offset == 0:
             return
         import core.globals as G
         try:
@@ -316,7 +350,8 @@ class UnreadPoller:
                 if rect:
                     cx = (rect[0] + rect[2]) // 2
                     cy = (rect[1] + rect[3]) // 2
-                    G.rpa_executor.scroll_at(cx, cy, "up", times=self._pending_restore)
+                    direction = "up" if offset > 0 else "down"
+                    G.rpa_executor.scroll_at(cx, cy, direction, times=abs(offset))
         except Exception as e:
             logger.warning("恢复会话列表滚动位置失败: %s", e)
         finally:

@@ -163,6 +163,8 @@
     'settings.mode_system_addon_placeholder': '告诉AI在这种模式下应该扮演什么角色、用什么语气回复',
     'settings.mode_context': '参考资料 / 上下文',
     'settings.mode_context_placeholder': '在此输入该模式需要的参考资料，如产品信息、价格表、常见问题答案等。AI 回复时会参考这些内容。',
+    'settings.mode_mentor_skill': '恋爱军师技能',
+    'settings.mode_mentor_skill_hint': '启用后，该模式回复时加载内置恋爱军师提示词（仅私聊生效，群聊不生效）',
     'settings.delete_mode': '删除此模式',
 
     // -- Settings: Reply Frequency --
@@ -880,6 +882,8 @@
     'settings.mode_system_addon_placeholder': 'Tell AI what role to play and tone to use',
     'settings.mode_context': 'Reference / Context',
     'settings.mode_context_placeholder': 'Enter reference materials like product info, pricing, FAQs',
+    'settings.mode_mentor_skill': 'Love Mentor Skill',
+    'settings.mode_mentor_skill_hint': 'Load the Goutoujunshi skill when replying in this mode (private chats only)',
     'settings.delete_mode': 'Delete Mode',
 
     'settings.reply_freq': 'Reply Frequency',
@@ -1905,6 +1909,8 @@
     'settings.mode_system_addon_placeholder': 'このモードでAIがどの役割を演じるか指定',
     'settings.mode_context': '参考資料 / コンテキスト',
     'settings.mode_context_placeholder': '製品情報、価格表、FAQなどの参考資料',
+    'settings.mode_mentor_skill': '恋愛軍師スキル',
+    'settings.mode_mentor_skill_hint': '有効にすると、このモードの返信時に狗头军师スキル資料を読み込みます（1:1チャットのみ、グループでは無効）',
     'settings.delete_mode': 'このモードを削除',
 
     'settings.reply_freq': '返信頻度',
@@ -2922,6 +2928,8 @@
     'settings.mode_system_addon_placeholder': '이 모드에서 AI가 어떤 역할을 할지 지정',
     'settings.mode_context': '참고 자료 / 컨텍스트',
     'settings.mode_context_placeholder': '제품 정보, 가격표, FAQ 등 참고 자료',
+    'settings.mode_mentor_skill': '연애 군사 스킬',
+    'settings.mode_mentor_skill_hint': '활성화하면 이 모드로 답장할 때 狗头军师 스킬 자료를 불러옵니다 (1:1 채팅만 적용, 단체 채팅 제외)',
     'settings.delete_mode': '이 모드 삭제',
 
     'settings.reply_freq': '답변 빈도',
