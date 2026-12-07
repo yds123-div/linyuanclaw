@@ -37,9 +37,12 @@ DEFAULT_CONFIG = {
     # ====== 恋爱话术库参考（凭据见 config/script_lookup.json，不入库）======
     "script_lookup_enabled": False,
     "script_lookup_max_results": 3,
+    "script_lookup_min_score": 0.85,
     "script_lookup_timeout": 5,
     "script_lookup_apply_group": False,
     "script_lookup_cache_ttl": 300,
+    "script_lookup_mentor_enabled": True,
+    "script_lookup_mentor_modus_id": 14,
     "auto_fetch_contact_id": False,
     "recheck_after_reply": True, "temperature": 0.5,
     "chat_button_fallback": True, "enable_group_reply": True,

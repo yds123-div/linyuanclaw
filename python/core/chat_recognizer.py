@@ -296,7 +296,7 @@ def _is_voice_content(content: str) -> bool:
 
 
 def _latest_voice_count(messages) -> int:
-    """从最新一条往上数连续的对方语音条数，遇到文字/自己消息停止。"""
+    """数上一条自己回复之后这一段里的对方语音条数（不要求连续），最多 3 条。"""
     count = 0
     for m in reversed(messages or []):
         role = m.get("role")
@@ -309,29 +309,25 @@ def _latest_voice_count(messages) -> int:
             count += 1
             if count >= 3:
                 break
-        else:
-            break
     return count
 
 
 def _latest_other_text_usable(result) -> bool:
-    """语音转写之后，最新一条对方消息是否是可用的文本。"""
+    """这一段未回消息里任意一条是可用的文本，就认为转写结果可用。"""
     if not result:
         return False
     messages = result.get("messages") or []
-    latest_other = None
     for m in reversed(messages):
-        if m.get("role") == "other":
-            latest_other = m
+        if m.get("role") == "self":
             break
-    if not latest_other:
-        return False
-    content = str(latest_other.get("content", "")).strip()
-    if not content or _is_voice_content(content):
-        return False
-    if len(content) < 2:
-        return False
-    return any(ch.isalnum() or '一' <= ch <= '鿿' for ch in content)
+        content = str(m.get("content", "")).strip()
+        if not content or _is_voice_content(content):
+            continue
+        if len(content) < 2:
+            continue
+        if any(ch.isalnum() or '一' <= ch <= '鿿' for ch in content):
+            return True
+    return False
 
 
 def _recognize_raw_with_retries(c: dict, attempts=3, delay=0.9):
@@ -355,7 +351,7 @@ def _recognize_raw_with_retries(c: dict, attempts=3, delay=0.9):
                 and result["messages"][-1].get("role") == "other"):
             voice_count = _latest_voice_count(result.get("messages") or [])
             if voice_count > 0:
-                G.logger.info("检测到 %d 条连续语音，开始转文字", voice_count)
+                G.logger.info("检测到 %d 条未转写语音，开始转文字", voice_count)
                 from core.voice_handler import convert_voices
                 conv = convert_voices(c, count=voice_count)
                 if conv.get("ok"):
