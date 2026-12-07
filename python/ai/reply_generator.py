@@ -33,6 +33,8 @@ from ai.chat_modes import get_mode_system_prompt_addon, build_mode_context
 
 from ai.token_stats_storage import get_current_stats, add_tokens as _add_chat_tokens
 
+from core import tracing as _tracing
+
 
 def _build_knowledge_reference(messages, is_group: bool = False) -> str:
     """按当前激活模式绑定的知识库检索参考资料。
@@ -174,6 +176,13 @@ def _negative_context(messages) -> bool:
         if any(marker in text for marker in _NEGATIVE_MARKERS):
             return True
     return False
+
+
+def _strip_trailing_period(text: str) -> str:
+    """去掉整条回复结尾的句号（只处理末尾的“。”，不动中间标点和其余内容）。"""
+    if not text:
+        return text
+    return re.sub(r'[。\s]+$', '', text)
 
 
 def generate_reply(
@@ -408,6 +417,31 @@ def generate_reply(
         "temperature": temperature if temperature is not None else (0.5 if is_group else 0.7),
     }
 
+    # ===== 链路：记录完整提示词与模型参数 =====
+    _system_texts = [m.get("content", "") for m in system_messages]
+    _tracing.record("prompts", {
+        "system": _system_texts,
+        "user": _final_user_msg,
+        "hash": _tracing.hash_prompt("\n".join(_system_texts), _final_user_msg),
+        "flags": {
+            "reply_language": reply_language,
+            "auto_detected": _auto_detected_lang,
+            "product": _product_triggered,
+            "knowledge": _kb_triggered,
+            "skill_core": bool(skill_core),
+            "skill_reference": bool(skill_reference),
+            "candidates": bool(reference_hint),
+            "mentor_ledger": bool(mentor_ledger),
+            "negative_context": _negative_context(messages),
+        },
+    })
+    _tracing.update("llm", mode="text", model=payload.get("model"),
+                    temperature=payload.get("temperature"),
+                    max_tokens=payload.get("max_tokens"),
+                    message_count=len(payload.get("messages") or []),
+                    base_url=base_url or DEFAULT_CHAT_BASE_URL)
+    _tracing.set_mode("text")
+
     # 首次请求超时 30 秒，超时后重试一次（解决 DashScope 冷启动偶尔极慢的问题）
     _first_timeout = 30
     _retry_timeout = 60
@@ -416,6 +450,7 @@ def generate_reply(
     last_err = None
     for _attempt in range(_max_retries + 1):
         _cur_timeout = _first_timeout if _attempt == 0 else _retry_timeout
+        _attempt_t0 = time.perf_counter()
         try:
             # 每次重试需要重建 Request（urlopen 会消费 body）
             _req = request.Request(
@@ -429,13 +464,22 @@ def generate_reply(
             )
             with request.urlopen(_req, timeout=_cur_timeout, context=_ssl_ctx()) as resp:
                 body = resp.read().decode("utf-8")
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="ok")
             # 成功，跳出重试循环
             break
         except error.HTTPError as e:
             body = e.read().decode("utf-8", errors="ignore")
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="http_error", error=f"{e.code}: {body[:300]}")
             raise RuntimeError(f"对话接口错误 {e.code}: {body[:300]}")
         except request.socket.timeout:
             last_err = f"对话接口超时 ({_cur_timeout}s)"
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="timeout", error=last_err)
             logger.warning("文本AI请求超时 (第%d次, 超时%ds), %s",
                          _attempt + 1, _cur_timeout,
                          "重试中..." if _attempt < _max_retries else "放弃")
@@ -449,6 +493,9 @@ def generate_reply(
                 "ssl", "eof", "connection", "reset", "timed out",
                 "temporary", "502", "503", "504",
             ))
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="error", error=str(e), transient=_transient)
             logger.warning("文本AI请求异常 (第%d次): %s, %s",
                            _attempt + 1, e,
                            "重试中..." if _transient and _attempt < _max_retries else "放弃")
@@ -468,17 +515,26 @@ def generate_reply(
         output_tokens = usage.get("completion_tokens", 0) or 0
         total_tokens = usage.get("total_tokens", 0) or (input_tokens + output_tokens)
         _add_chat_tokens("chat", input_tokens, output_tokens)
+        _tracing.update("llm", usage={
+            "prompt_tokens": input_tokens,
+            "completion_tokens": output_tokens,
+            "total_tokens": total_tokens,
+        })
     except Exception as e:
         raise RuntimeError(f"对话接口响应解析失败: {e}; body={body[:300]}")
 
     # 记录 AI 原始返回（调试用，前200字符）
     logger.info("AI原始返回(前200字): %s, 长度: %d",
                 repr(reply[:200]) if reply else "(空)", len(reply) if reply else 0)
+    _tracing.record("raw_output", reply)
 
+    _before = reply
     reply = reply.strip().strip('"').strip("'").strip("「").strip("」")
+    _tracing.step("postprocess", step="trim_quotes", before=_before, after=reply)
 
     # 代码级过滤 emoji（防止 AI 不听指令时漏网）
     if reply:
+        _before = reply
         _emoji_re = re.compile(
             r'[\U0001F000-\U0001FFFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F'
             r'\U0001F900-\U0001FAFF\U0000200D\U00002702-\U000027B0]'
@@ -489,9 +545,12 @@ def generate_reply(
         if len(_cleaned) != len(reply):
             logger.info("已过滤 %d 个 emoji 表情", len(reply) - len(_cleaned))
             reply = _cleaned
+        _tracing.step("postprocess", step="strip_emoji", before=_before, after=reply,
+                      removed=len(_before) - len(reply))
 
     # 回复长度限制（中文/英文分别控制）
     if reply:
+        _before = reply
         _chinese_chars = len(re.findall(r'[\u4e00-\u9fff]', reply))
         if _chinese_chars > 0 and len(reply) > max_chinese_reply_len:
             logger.info("回复超中文上限: %d字>%d, 截断", len(reply), max_chinese_reply_len)
@@ -499,9 +558,13 @@ def generate_reply(
         elif _chinese_chars == 0 and len(reply) > max_english_reply_len:
             logger.info("回复超英文上限: %d字符>%d, 截断", len(reply), max_english_reply_len)
             reply = reply[:max_english_reply_len]
+        if _before != reply:
+            _tracing.step("postprocess", step="length_cap", before=_before, after=reply,
+                          max_chinese=max_chinese_reply_len, max_english=max_english_reply_len)
 
     # 违禁词过滤
     if reply and banned_words:
+        _before = reply
         _hit_words = []
         if banned_words_mode == "phrase":
             # 词组模式：先匹配长词组，再检查单字
@@ -552,7 +615,13 @@ def generate_reply(
         if _hit_words:
             logger.info("违禁词过滤：命中 %d 个违禁词 %s (模式: %s, 替换: %s)",
                         len(_hit_words), _hit_words, banned_words_mode, banned_words_action)
+        _tracing.step("postprocess", step="banned_words", before=_before, after=reply,
+                      hits=_hit_words, mode=banned_words_mode, action=banned_words_action)
 
+    _before = reply
+    reply = _strip_trailing_period(reply)
+    _tracing.step("postprocess", step="strip_trailing_period", before=_before, after=reply)
+    _tracing.record("final_reply", reply)
     return reply or None
 
 
@@ -705,6 +774,33 @@ def generate_unified_reply(
         "max_tokens": 2000,
     }
 
+    # ===== 链路：记录提示词、模型参数与截图元信息（不存图片本身）=====
+    _system_texts = [m.get("content", "") for m in system_messages]
+    _user_text = "\n\n".join(user_text_parts)
+    _tracing.record("prompts", {
+        "system": _system_texts,
+        "user": _user_text,
+        "hash": _tracing.hash_prompt("\n".join(_system_texts), _user_text,
+                                     _tracing.hash_prompt(img_b64)),
+        "flags": {
+            "reply_language": reply_language,
+            "product": bool(product_recommend_enabled and products),
+            "knowledge": bool(_kb_text),
+            "memory": bool(memory_context),
+        },
+    })
+    _tracing.update("llm", mode="unified", model=payload.get("model"),
+                    temperature=payload.get("temperature"),
+                    max_tokens=payload.get("max_tokens"),
+                    message_count=len(payload.get("messages") or []),
+                    base_url=_base)
+    _tracing.record("screenshot", {
+        "shape": [int(x) for x in getattr(image_bgr, "shape", [])],
+        "base64_len": len(img_b64),
+        "sha256": _tracing.hash_prompt(img_b64),
+    })
+    _tracing.set_mode("unified")
+
     # 发送请求（首次30s超时，超时后重试一次60s，解决 API 冷启动偶发极慢问题）
     _first_timeout = 30
     _retry_timeout = 60
@@ -713,6 +809,7 @@ def generate_unified_reply(
 
     for _attempt in range(_max_retries + 1):
         _cur_timeout = _first_timeout if _attempt == 0 else _retry_timeout
+        _attempt_t0 = time.perf_counter()
         try:
             _req = request.Request(
                 _base,
@@ -725,12 +822,21 @@ def generate_unified_reply(
             )
             with request.urlopen(_req, timeout=_cur_timeout, context=_ssl_ctx()) as resp:
                 body = resp.read().decode("utf-8")
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="ok")
             break  # 成功，跳出重试循环
         except error.HTTPError as e:
             _err_body = e.read().decode("utf-8", errors="ignore")
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="http_error", error=f"{e.code}: {_err_body[:300]}")
             logger.error("全模态调用HTTP错误 %d: %s", e.code, _err_body[:300])
             return None
         except request.socket.timeout:
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="timeout")
             logger.warning("全模态AI请求超时 (第%d次, 超时%ds), %s",
                          _attempt + 1, _cur_timeout,
                          "重试中..." if _attempt < _max_retries else "放弃")
@@ -744,6 +850,9 @@ def generate_unified_reply(
                 "ssl", "eof", "connection", "reset", "timed out",
                 "temporary", "502", "503", "504",
             ))
+            _tracing.step("llm_attempt", attempt=_attempt + 1, timeout_s=_cur_timeout,
+                          elapsed_ms=int((time.perf_counter() - _attempt_t0) * 1000),
+                          status="error", error=str(e), transient=_transient)
             logger.warning("全模态调用请求异常 (第%d次): %s, %s",
                            _attempt + 1, e,
                            "重试中..." if _transient and _attempt < _max_retries else "放弃")
@@ -763,9 +872,14 @@ def generate_unified_reply(
         input_tokens = usage.get("prompt_tokens", 0) or 0
         output_tokens = usage.get("completion_tokens", 0) or 0
         _add_chat_tokens("multimodal", input_tokens, output_tokens)
+        _tracing.update("llm", usage={
+            "prompt_tokens": input_tokens,
+            "completion_tokens": output_tokens,
+        })
         logger.info("全模态AI原始返回(前200字): %s, 长度: %d",
                      repr(raw_content[:200]) if raw_content else "(空)",
                      len(raw_content) if raw_content else 0)
+        _tracing.record("raw_output", raw_content)
     except Exception as e:
         logger.error("全模态调用响应解析失败: %s; body=%s", e, body[:300])
         return None
@@ -787,22 +901,32 @@ def generate_unified_reply(
     # 提取回复并做后处理
     reply = result.get("reply", "")
     if reply:
+        _before = reply
         reply = reply.strip().strip('"').strip("'").strip("「").strip("」")
+        _tracing.step("postprocess", step="trim_quotes", before=_before, after=reply)
         # 过滤 emoji
+        _before = reply
         _emoji_re = re.compile(
             r'[\U0001F000-\U0001FFFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F'
             r'\U0001F900-\U0001FAFF\U0000200D\U00002702-\U000027B0]'
         )
         reply = _emoji_re.sub('', reply)
         reply = re.sub(r'[\ud800-\udfff]', '', reply)
+        _tracing.step("postprocess", step="strip_emoji", before=_before, after=reply,
+                      removed=len(_before) - len(reply))
         # 长度限制
+        _before = reply
         _chinese_chars = len(re.findall(r'[\u4e00-\u9fff]', reply))
         if _chinese_chars > 0 and len(reply) > max_chinese_reply_len:
             reply = reply[:max_chinese_reply_len]
         elif _chinese_chars == 0 and len(reply) > max_english_reply_len:
             reply = reply[:max_english_reply_len]
+        if _before != reply:
+            _tracing.step("postprocess", step="length_cap", before=_before, after=reply,
+                          max_chinese=max_chinese_reply_len, max_english=max_english_reply_len)
         # 违禁词
         if banned_words and reply:
+            _before = reply
             _hit_words = []
             if banned_words_mode == "phrase":
                 # 词组模式：先匹配长词组，再检查单字（与 generate_reply 逻辑一致）
@@ -846,7 +970,14 @@ def generate_unified_reply(
                 _reported = _hit_words if banned_words_mode == "phrase" else _hit
                 logger.info("全模态违禁词过滤：命中 %d 个违禁词 %s (模式: %s, 替换: %s)",
                             len(_reported), _reported, banned_words_mode, banned_words_action)
+            _tracing.step("postprocess", step="banned_words", before=_before, after=reply,
+                          hits=(_hit_words if banned_words_mode == "phrase" else _hit),
+                          mode=banned_words_mode, action=banned_words_action)
 
+    _before = reply
+    reply = _strip_trailing_period(reply)
+    _tracing.step("postprocess", step="strip_trailing_period", before=_before, after=reply)
+    _tracing.record("final_reply", reply)
     result["reply"] = reply or None
     logger.info("全模态统一调用完成: contact=%s, is_group=%s, reply长度=%d",
                 result.get("contact_name", "?"), result.get("is_group", False),

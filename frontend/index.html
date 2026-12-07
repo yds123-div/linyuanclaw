@@ -1449,10 +1449,17 @@ input[type="range"]::-moz-range-thumb{
             <svg viewBox="0 0 24 24"><path d="M3 13h4v8H3zm7-10h4v18h-4zm7 6h4v12h-4z"/></svg>
             <span data-i18n="sidebar.insights">分析</span>
           </button>
+          <button class="tab-btn" data-tab="trace" id="traceTabBtn">
+            <svg viewBox="0 0 24 24"><path d="M4 4h4v4H4zm12 0h4v4h-4zM4 16h4v4H4zm12 0h4v4h-4zM8 6h8v2H8zm0 10h8v2H8zM6 8h2v8H6zm10 0h2v8h-2z"/></svg>
+            <span data-i18n="sidebar.trace">链路</span>
+          </button>
         </div>
         <div class="sidebar-spacer"></div>
         <div class="side-status" id="sideStatusText" data-i18n="sidebar.connecting">连接中...</div>
-        <div style="width:100%;text-align:center;font-size:9px;color:rgba(255,255,255,.3);padding:2px 0 4px;font-family:monospace;cursor:pointer;" id="versionText" onclick="showAbout()">v1.0.0</div>
+        <div style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;font-size:9px;color:rgba(255,255,255,.3);padding:2px 0 4px;font-family:monospace;">
+        <span id="versionText" style="cursor:pointer;" onclick="showAbout()">v1.0.0</span>
+        <span onclick="openTracePanel()" style="cursor:pointer;font-size:11px;opacity:.7;" title="链路追踪" data-i18n-title="trace.open_tooltip">🧭</span>
+      </div>
         <button class="side-user-btn" id="sideUserBtn" onclick="toggleUserPanel()" data-tooltip="账号信息" data-i18n-title="sidebar.account_tooltip">
           <svg viewBox="0 0 24 24"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
         </button>
@@ -2540,7 +2547,8 @@ input[type="range"]::-moz-range-thumb{
           <!-- ====== Insights ====== -->
           <section class="view" id="view-insights">
             <div class="scroll-view stack">
-              <div style="display:flex;justify-content:flex-end;margin-bottom:10px;">
+              <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-bottom:10px;">
+                <button class="glass-btn" style="padding:6px 12px;font-size:12px;" onclick="openTracePanel()" data-i18n="trace.open">🧭 链路追踪</button>
                 <span id="insightsHelpBtn" style="display:none;"></span>
               </div>
 
@@ -2724,6 +2732,82 @@ input[type="range"]::-moz-range-thumb{
             </div>
           </section>
 
+          <!-- ====== Trace ====== -->
+          <section class="view" id="view-trace">
+            <div class="scroll-view stack">
+              <div id="traceContent">
+                <div class="glass-card liquid-glass">
+                  <div class="lg-backdrop"></div><div class="lg-inner-border"></div><div class="lg-outer-border"></div><div class="lg-specular"></div>
+                  <div class="lg-content">
+                    <div class="section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      🧭 <span data-i18n="trace.page_title">链路追踪</span>
+                      <div style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap;">
+                        <select id="traceFilterContact" class="report-date-input" style="width:150px;" onchange="loadTraces(1)">
+                          <option value="" data-i18n="trace.all_contacts">全部联系人</option>
+                        </select>
+                        <select id="traceFilterOutcome" class="report-date-input" style="width:120px;" onchange="loadTraces(1)">
+                          <option value="" data-i18n="trace.all_outcomes">全部结果</option>
+                          <option value="sent">sent</option>
+                          <option value="partial">partial</option>
+                          <option value="skipped">skipped</option>
+                          <option value="failed">failed</option>
+                          <option value="simulated">simulated</option>
+                          <option value="abandoned">abandoned</option>
+                        </select>
+                        <select id="traceFilterRange" class="report-date-input" style="width:110px;" onchange="loadTraces(1)">
+                          <option value="1h">最近 1 小时</option>
+                          <option value="24h" selected>最近 24 小时</option>
+                          <option value="7d">最近 7 天</option>
+                          <option value="30d">最近 30 天</option>
+                          <option value="all">全部</option>
+                        </select>
+                        <input id="traceSearch" placeholder="搜索最终回复" style="width:140px;padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.05);color:inherit;outline:none;font-size:12px;" onkeydown="if(event.key==='Enter')loadTraces(1)">
+                        <button class="glass-btn" onclick="loadTraces(1)" data-i18n="trace.query">查询</button>
+                        <button class="glass-btn" onclick="loadTraces()" data-i18n="common.refresh">刷新</button>
+                        <label style="font-size:12px;display:flex;align-items:center;gap:4px;opacity:.8;"><input type="checkbox" id="traceAutoRefresh" onchange="toggleTraceAutoRefresh()"> <span data-i18n="trace.auto_refresh">自动刷新</span></label>
+                        <button class="glass-btn danger" onclick="clearTraces()" data-i18n="trace.clear">清空</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:12px;">
+                  <div class="glass-card liquid-glass" style="flex:1 1 420px;min-width:0;">
+                    <div class="lg-backdrop"></div><div class="lg-inner-border"></div><div class="lg-outer-border"></div><div class="lg-specular"></div>
+                    <div class="lg-content">
+                      <div class="table-wrap">
+                        <table class="history-table">
+                          <thead><tr>
+                            <th data-i18n="trace.th_time">时间</th>
+                            <th data-i18n="trace.th_contact">联系人</th>
+                            <th data-i18n="trace.th_mode">模式</th>
+                            <th data-i18n="trace.th_outcome">结果</th>
+                            <th data-i18n="trace.th_reply">最终回复</th>
+                            <th data-i18n="trace.th_latency">耗时</th>
+                          </tr></thead>
+                          <tbody id="traceListBody"></tbody>
+                        </table>
+                      </div>
+                      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:12px;">
+                        <span id="tracePageInfo" style="opacity:.6;"></span>
+                        <span style="display:flex;gap:6px;">
+                          <button class="glass-btn" onclick="loadTraces(_traceState.page-1)" data-i18n="trace.prev">上一页</button>
+                          <button class="glass-btn" onclick="loadTraces(_traceState.page+1)" data-i18n="trace.next">下一页</button>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="glass-card liquid-glass" style="flex:1 1 520px;min-width:0;">
+                    <div class="lg-backdrop"></div><div class="lg-inner-border"></div><div class="lg-outer-border"></div><div class="lg-specular"></div>
+                    <div class="lg-content" id="traceDetailBody">
+                      <div style="opacity:.5;font-size:12px;padding:20px;" data-i18n="trace.pick_hint">点左侧任意回合查看完整链路</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
         </div>
       </div>
     </main>
@@ -2843,6 +2927,7 @@ input[type="range"]::-moz-range-thumb{
         <button id="btnRegionPicker" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid rgba(34,211,238,0.3);background:rgba(34,211,238,0.08);color:#22d3ee;cursor:pointer;transition:all .2s;" onclick="startRegionPicker()" onmouseover="this.style.background='rgba(34,211,238,0.18)'" onmouseout="this.style.background='rgba(34,211,238,0.08)'">🎯 窗口适配</button>
         <button id="btnClearRegion" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid rgba(248,113,113,0.3);background:rgba(248,113,113,0.08);color:#f87171;cursor:pointer;transition:all .2s;display:none;" onclick="clearCustomRegions()" onmouseover="this.style.background='rgba(248,113,113,0.18)'" onmouseout="this.style.background='rgba(248,113,113,0.08)'">清除适配</button>
         <button id="btnPlatformMgr" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid rgba(168,85,247,0.3);background:rgba(168,85,247,0.08);color:#a855f7;cursor:pointer;transition:all .2s;" onclick="openPlatformManager()" onmouseover="this.style.background='rgba(168,85,247,0.18)'" onmouseout="this.style.background='rgba(168,85,247,0.08)'">🖥️ 平台管理</button>
+        <button id="btnTracePanel" style="font-size:11px;padding:4px 10px;border-radius:6px;border:1px solid rgba(250,204,21,0.3);background:rgba(250,204,21,0.08);color:#facc15;cursor:pointer;transition:all .2s;" onclick="openTracePanel()" onmouseover="this.style.background='rgba(250,204,21,0.18)'" onmouseout="this.style.background='rgba(250,204,21,0.08)'">🧭 链路</button>
         <button class="dlp-close" onclick="closeDebugLog()">&#10005;</button>
       </div>
     </div>
@@ -2983,7 +3068,7 @@ input[type="range"]::-moz-range-thumb{
 })();
 </script>
 <!-- ====== i18n Translation Strings ====== -->
-<script src="i18n_strings.js?v=6"></script>
+<script src="i18n_strings.js?v=8"></script>
 
 <!-- auth_client.js: 异步加载，不阻塞主线程 -->
 <script>
@@ -4089,7 +4174,8 @@ const pageMeta={
   dashboard:{title:"dash.title",desc:"dash.desc"},
   settings:{title:"glass.settings_title",desc:"glass.settings_desc"},
   memory:{title:"memory.page_title",desc:"memory.page_desc"},
-  insights:{title:"insights.page_title",desc:"insights.page_desc"}
+  insights:{title:"insights.page_title",desc:"insights.page_desc"},
+  trace:{title:"trace.page_title",desc:"trace.page_desc"}
 };
 const state={
   config:null, status:null, memoryStats:null, selectedContact:"", selectedIsGroup:false, contactIsGroup:false, groupMemberCount:0,
@@ -4122,6 +4208,10 @@ function switchTab(tab){
   if(tab==="settings"){if(!state._settingsLoaded){loadConfig();loadModes();loadHtConfig();state._settingsLoaded=true;}}
   if(tab==="memory"){loadMemoryStats();loadMemoryContacts();loadMemoryGroups();}
   if(tab==="insights"){loadTokenStats();loadStorageInfo();loadOpsReport();}
+  if(tab==="trace"){
+    if(window.applyTraceUnlockUI) window.applyTraceUnlockUI();
+    if(typeof loadTraces==='function'){ loadTraceFilters(); loadTraces(); }
+  }
 }
 function toggleSidebar(){
   var sb=$("mainSidebar");
@@ -9275,5 +9365,232 @@ async function runSendDebug(dryRun){
     <div style="font-size:10px;color:#666;margin-top:8px;">试运行：只点击输入框不发送。实际发送：输入文字并按回车发送。</div>
   </div>
 </div>
+<script>
+// ============================================================
+//  链路追踪
+// ============================================================
+window._traceUnlocked = true;
+window._traceState = {page:1, pageSize:50, contact:'', outcome:'', q:'', range:'24h', auto:null, detailId:''};
+
+function traceT(k, fb){ try{ var v=window.I18N.t(k); return (v===k?fb:v)||fb; }catch(e){ return fb; } }
+function traceEsc(s){ return escapeHtml(String(s==null?'':s)); }
+function traceTime(s){ return s ? String(s).replace('T',' ') : '-'; }
+function traceJson(v){ try{ return JSON.stringify(v,null,2); }catch(e){ return String(v); } }
+function traceOutcomeBadge(o){
+  var colors={sent:'#4ade80',partial:'#fbbf24',skipped:'#94a3b8',failed:'#f87171',simulated:'#22d3ee',abandoned:'#a855f7',running:'#fbbf24'};
+  return '<span style="padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(255,255,255,.08);color:'+(colors[o]||'#ccc')+';">'+traceEsc(o)+'</span>';
+}
+function revealTraceTab(){
+  var btn=document.getElementById('traceTabBtn');
+  if(btn) btn.style.display='';
+}
+function applyTraceUnlockUI(){
+  var content=document.getElementById('traceContent');
+  if(content) content.style.display='';
+}
+function _traceRangeStart(range){
+  var ms={'1h':3600e3,'24h':86400e3,'7d':7*86400e3,'30d':30*86400e3}[range];
+  if(!ms) return '';
+  var d=new Date(Date.now()-ms);
+  function p(n){return (n<10?'0':'')+n;}
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+function unlockTraceTab(){
+  revealTraceTab();
+  applyTraceUnlockUI();
+  loadTraceFilters();
+  loadTraces(1);
+  return true;
+}
+function submitTraceUnlock(){ unlockTraceTab(); }
+function openTracePanel(){
+  if(typeof closeDebugLog==='function') closeDebugLog();
+  revealTraceTab();
+  switchTab('trace');
+  applyTraceUnlockUI();
+  loadTraceFilters();
+  loadTraces();
+}
+async function loadTraceFilters(){
+  var d=await apiGet('/api/traces/filters'); if(!d) return;
+  var sel=document.getElementById('traceFilterContact');
+  if(sel){
+    var cur=sel.value;
+    sel.innerHTML='<option value="">'+traceT('trace.all_contacts','全部联系人')+'</option>';
+    (d.contacts||[]).forEach(function(c){
+      var o=document.createElement('option'); o.value=c.contact; o.textContent=c.contact+' ('+c.count+')';
+      sel.appendChild(o);
+    });
+    sel.value=cur||'';
+  }
+  var os=document.getElementById('traceFilterOutcome');
+  if(os){
+    var cur2=os.value;
+    os.innerHTML='<option value="">'+traceT('trace.all_outcomes','全部结果')+'</option>';
+    (d.outcomes||[]).forEach(function(x){
+      var o=document.createElement('option'); o.value=x.outcome; o.textContent=x.outcome+' ('+x.count+')';
+      os.appendChild(o);
+    });
+    os.value=cur2||'';
+  }
+}
+async function loadTraces(page){
+  page=page||1; if(page<1) page=1;
+  var st=window._traceState; st.page=page;
+  st.contact=(document.getElementById('traceFilterContact')||{}).value||'';
+  st.outcome=(document.getElementById('traceFilterOutcome')||{}).value||'';
+  st.q=(document.getElementById('traceSearch')||{}).value||'';
+  st.range=(document.getElementById('traceFilterRange')||{}).value||'24h';
+  var qs='?page='+page+'&page_size='+st.pageSize;
+  if(st.contact) qs+='&contact='+encodeURIComponent(st.contact);
+  if(st.outcome) qs+='&outcome='+encodeURIComponent(st.outcome);
+  if(st.q) qs+='&q='+encodeURIComponent(st.q);
+  var start=_traceRangeStart(st.range);
+  if(start) qs+='&start='+encodeURIComponent(start);
+  var d=await apiGet('/api/traces'+qs);
+  var body=document.getElementById('traceListBody');
+  if(!body) return;
+  if(!d){ body.innerHTML='<tr><td colspan="6" style="text-align:center;opacity:.4;padding:20px;">加载失败</td></tr>'; return; }
+  var items=d.items||[];
+  if(!items.length){
+    body.innerHTML='<tr><td colspan="6" style="text-align:center;opacity:.4;padding:20px;">暂无链路</td></tr>';
+  }else{
+    body.innerHTML=items.map(function(it){
+      return '<tr style="cursor:pointer;" onclick="loadTraceDetail(\''+it.id+'\')">'
+        +'<td style="white-space:nowrap;">'+traceEsc(traceTime(it.started_at))+'</td>'
+        +'<td>'+traceEsc(it.contact||'-')+'</td>'
+        +'<td>'+traceEsc(it.mode||'-')+'</td>'
+        +'<td>'+traceOutcomeBadge(it.outcome)+'</td>'
+        +'<td style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">'+traceEsc(it.final_reply||it.reason||'-')+'</td>'
+        +'<td style="white-space:nowrap;">'+(it.latency_ms==null?'-':it.latency_ms+'ms')+'</td>'
+        +'</tr>';
+    }).join('');
+  }
+  var info=document.getElementById('tracePageInfo');
+  if(info) info.textContent='共 '+(d.total||0)+' 条 · 第 '+page+' 页';
+}
+async function loadTraceDetail(id){
+  var d=await apiGet('/api/traces/'+id);
+  var box=document.getElementById('traceDetailBody');
+  if(!box) return;
+  if(!d){ box.innerHTML='<div style="padding:20px;opacity:.6;">加载失败</div>'; return; }
+  window._traceState.detailId=id;
+  var p=d.payload||{};
+  var h=[];
+  h.push('<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">');
+  h.push('<div style="font-size:15px;font-weight:600;">'+traceEsc(d.contact||'-')+'</div>');
+  h.push(traceOutcomeBadge(d.outcome));
+  h.push('<span style="font-size:11px;opacity:.6;">'+traceEsc(traceTime(d.started_at))+' · '+traceEsc(d.mode||'-')+' · '+traceEsc(String(d.latency_ms||0))+'ms</span>');
+  h.push('<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">');
+  h.push('<button class="glass-btn" onclick="replayTrace(\''+id+'\')">'+traceT('trace.replay','重放')+'</button>');
+  h.push('<button class="glass-btn" onclick="copyTraceMarkdown(\''+id+'\')">'+traceT('trace.copy_md','复制 Markdown')+'</button>');
+  h.push('<button class="glass-btn" onclick="exportTrace(\''+id+'\',\'json\')">JSON</button>');
+  h.push('<button class="glass-btn" onclick="exportTrace(\''+id+'\',\'md\')">Markdown</button>');
+  h.push('<button class="glass-btn" onclick="exportTrace(\''+id+'\',\'md\',true)">'+traceT('trace.compact','精简')+'</button>');
+  h.push('</span></div>');
+  h.push('<div style="font-size:11px;opacity:.65;margin-bottom:10px;">'+traceEsc(d.reason||'')+'</div>');
+  h.push('<div style="font-size:12px;line-height:1.7;margin-bottom:10px;"><b>'+traceT('trace.final_reply','最终回复')+'</b><br><span style="white-space:pre-wrap;">'+traceEsc(d.final_reply||'-')+'</span></div>');
+  h.push('<div style="font-size:11px;opacity:.6;margin-bottom:10px;">模型 '+traceEsc(d.model||'-')+' · temperature '+traceEsc(String(d.temperature))+' · token '+traceEsc(String(d.prompt_tokens||0))+'/'+traceEsc(String(d.completion_tokens||0))+' · prompt '+traceEsc(d.prompt_hash||'-')+'</div>');
+  function block(title, content, open){
+    return '<details '+(open?'open':'')+' style="border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:rgba(255,255,255,.02);">'
+      +'<summary style="cursor:pointer;font-size:12px;font-weight:600;">'+traceEsc(title)+'</summary>'
+      +'<pre style="white-space:pre-wrap;word-break:break-word;font-size:11px;line-height:1.5;max-height:360px;overflow:auto;margin:8px 0 0;">'+traceEsc(content)+'</pre></details>';
+  }
+  var rec=p.recognition||{};
+  if(Object.keys(rec).length) h.push(block('识别到的对话', traceJson(rec), false));
+  var steps=p.steps||[];
+  if(steps.length) h.push(block('时间线（'+steps.length+' 步）', steps.map(function(s){return '['+s.at_ms+'ms] '+s.name+'\n'+traceJson(s.data);}).join('\n\n'), false));
+  var pr=p.prompts||{};
+  if(pr.system) h.push(block('System 提示词（'+pr.system.length+' 块）', (pr.system||[]).join('\n\n---\n\n'), false));
+  if(pr.user) h.push(block('User 提示词', pr.user, false));
+  if(p.raw_output) h.push(block('模型原始输出', p.raw_output, true));
+  if(p.send) h.push(block('发送结果', traceJson(p.send), true));
+  if(p.side_effects) h.push(block('副作用', traceJson(p.side_effects), false));
+  var reps=d.replays||[];
+  reps.forEach(function(r,i){
+    h.push(block('重放 '+(i+1)+' · '+String(r.at||''), (r.error?('错误: '+r.error):String(r.reply||''))+'\n\nmodel='+String(r.model||'')+' temperature='+String(r.temperature), true));
+  });
+  box.innerHTML=h.join('');
+  box.scrollTop=0;
+}
+async function replayTrace(id){
+  if(!await showConfirm('重放会用当前 API Key 调用一次模型，只生成不发送。继续？')) return;
+  showToast(traceT('trace.replaying','重放中...'));
+  var r=await apiSend('/api/traces/'+id+'/replay','POST',{});
+  if(!r.ok){ showToast('重放失败：'+r.error,'error'); return; }
+  var data=r.data||{};
+  if(data.ok===false) showToast('重放失败：'+(data.error||''),'error');
+  else showToast(traceT('trace.replay_done','重放完成'),'success');
+  await loadTraceDetail(id);
+}
+async function exportTrace(id, format, compact){
+  if(format==='md' && !compact){
+    if(!await showConfirm('导出包含完整聊天原文和提示词。继续？')) return;
+  }
+  await _ensureApiToken();
+  var path='/api/traces/'+id+'/export?format='+format+(compact?'&compact=true':'');
+  var h={'Cache-Control':'no-cache'};
+  if(_apiToken) h['Authorization']='Bearer '+_apiToken;
+  var sign=await _computeSign('GET',path,'');
+  if(sign) Object.assign(h,sign);
+  var resp=await fetch(API+path,{headers:h});
+  if(!resp.ok){ showToast('导出失败','error'); return; }
+  var blob=await resp.blob();
+  var a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='trace-'+id+(compact?'-compact':'')+'.'+(format==='md'?'md':'json');
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+  showToast(traceT('toast.export_success','导出成功'),'success');
+}
+async function copyTraceMarkdown(id){
+  if(!await showConfirm('复制内容包含完整聊天原文和提示词。继续？')) return;
+  await _ensureApiToken();
+  var path='/api/traces/'+id+'/export?format=md';
+  var h={};
+  if(_apiToken) h['Authorization']='Bearer '+_apiToken;
+  var sign=await _computeSign('GET',path,'');
+  if(sign) Object.assign(h,sign);
+  var resp=await fetch(API+path,{headers:h});
+  if(!resp.ok){ showToast('复制失败','error'); return; }
+  var text=await resp.text();
+  navigator.clipboard.writeText(text).then(function(){ showToast('已复制','success'); }).catch(function(){
+    var ta=document.createElement('textarea'); ta.value=text; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+    showToast('已复制','success');
+  });
+}
+async function clearTraces(){
+  if(!await showConfirm('建议先导出需要的链路。确认清空全部链路？')) return;
+  var r=await apiSend('/api/traces/clear','POST');
+  if(!r.ok){ showToast('清空失败：'+r.error,'error'); return; }
+  showToast('已清空','success');
+  var box=document.getElementById('traceDetailBody');
+  if(box) box.innerHTML='<div style="opacity:.5;font-size:12px;padding:20px;">点左侧任意回合查看完整链路</div>';
+  loadTraceFilters(); loadTraces(1);
+}
+function toggleTraceAutoRefresh(){
+  if(window._traceState.auto){ clearInterval(window._traceState.auto); window._traceState.auto=null; }
+  var cb=document.getElementById('traceAutoRefresh');
+  if(cb && cb.checked){
+    window._traceState.auto=setInterval(function(){ loadTraces(window._traceState.page); },5000);
+  }
+}
+window.revealTraceTab=revealTraceTab;
+window.applyTraceUnlockUI=applyTraceUnlockUI;
+window.submitTraceUnlock=submitTraceUnlock;
+window.openTracePanel=openTracePanel;
+window.loadTraceFilters=loadTraceFilters;
+window.loadTraces=loadTraces;
+window.loadTraceDetail=loadTraceDetail;
+window.replayTrace=replayTrace;
+window.exportTrace=exportTrace;
+window.copyTraceMarkdown=copyTraceMarkdown;
+window.clearTraces=clearTraces;
+window.toggleTraceAutoRefresh=toggleTraceAutoRefresh;
+
+revealTraceTab();
+applyTraceUnlockUI();
+</script>
 </body>
 </html>

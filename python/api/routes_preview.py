@@ -291,6 +291,7 @@ def register_preview_routes(app):
         不真正操作鼠标键盘，只走识别→AI→生成回复的流程，
         跳过红点检测和点击操作，直接用模拟数据。
         """
+        _tracing = None
         try:
             import core.globals as G
             if G is None:
@@ -300,6 +301,18 @@ def register_preview_routes(app):
             message_text = body.get("message", "测试消息")
             contact_name = body.get("contact_name", "测试联系人")
             is_group = body.get("is_group", False)
+
+            from core import tracing as _tracing
+            _tracing.start_turn(contact=contact_name, is_group=is_group,
+                                trigger={"source": "simulate"})
+            _tracing.set_contact(contact_name, platform="simulate", is_group=is_group)
+            _tracing.record("recognition", {
+                "contact": contact_name,
+                "is_group": is_group,
+                "messages": [{"role": "other", "content": message_text,
+                              "sender": contact_name}],
+                "simulated": True,
+            })
 
             from config_manager import get_config
             c = get_config()
@@ -334,6 +347,14 @@ def register_preview_routes(app):
                     _ledger = build_hint(contact_name)
                 except Exception as ledger_exc:
                     logger.warning("预览读取话题账本失败: %s", ledger_exc)
+            _tracing.record("skill", {
+                "core": _skill.get("core", ""),
+                "reference": _skill.get("reference", ""),
+                "active": bool(_skill.get("core")),
+            })
+            _tracing.record("mentor_ledger", _ledger)
+            _tracing.record("mode", {"model_mode": "text", "selected": "text"})
+            _tracing.set_mode("text")
             reply = generate_reply(
                 messages=simulated_result["messages"],
                 api_key=_chat_key,
@@ -353,6 +374,10 @@ def register_preview_routes(app):
                 except Exception as ledger_exc:
                     logger.warning("预览更新话题账本失败: %s", ledger_exc)
 
+            _tracing.finish("simulated" if reply else "failed",
+                            reason=None if reply else "empty_reply",
+                            final_reply=reply)
+
             return {
                 "code": 0,
                 "simulated_input": {
@@ -365,6 +390,8 @@ def register_preview_routes(app):
             }
         except Exception as e:
             logger.error("模拟消息失败: %s", e, exc_info=True)
+            if _tracing is not None:
+                _tracing.finish("failed", reason=f"simulate_exception: {e}")
             return {"code": -1, "message": str(e)}
 
 

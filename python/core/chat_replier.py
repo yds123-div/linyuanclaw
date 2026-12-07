@@ -19,6 +19,7 @@ from ai.chat_memory import (
 from ai.human_transfer import check_need_transfer
 
 import core.globals as G
+from core import tracing as _tracing
 # 使用 G.xxx 而非 from import，避免值拷贝导致启动时注入的实例为 None
 from core.chat_recognizer import (
     _recognize_current_chat, _should_reply, _is_directed_at_me,
@@ -81,11 +82,19 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
     根据当前 model_mode 自动选择分离模式(generate_reply)或统一模式(generate_unified_reply)。
     返回 True 表示成功，False 表示失败或已停止
     """
+    # 重检/二次回复等路径可能没有活跃回合，这里补一个
+    if _tracing.current() is None:
+        _tracing.start_turn(contact=contact_name, is_group=is_group,
+                            trigger={"source": "generate_and_send"})
+    _tracing.record("reply_path", {"entry": "generate_and_send", "is_group": is_group,
+                                   "group_member_count": group_member_count})
+
     # 在开始前检查是否已停止
     if not G.is_running:
         G.logger.info("已收到停止信号，跳过生成回复")
+        _tracing.finish("failed", reason="stopped_before_generate")
         return False
-    
+
     # 当前时间（用于 AI 知道现在几点，回复时间相关问题）
     _now = datetime.now()
     _weekday = '一二三四五六日'[_now.weekday()]
@@ -164,10 +173,32 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
             except Exception as e:
                 G.logger.warning("话题账本读取失败: %s", e)
 
+        _tracing.record("candidates", {
+            "count": len(_candidates),
+            "items": _candidates,
+            "reference_hint": bool(_reference_hint),
+        })
+        _tracing.record("skill", {
+            "enabled": _skill_enabled,
+            "active": _skill_active,
+            "core": _skill_core,
+            "reference": _skill_reference,
+        })
+        _tracing.record("mentor_ledger", _mentor_ledger)
+
         # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
         # 有候选素材或启用恋爱军师时走文本生成，才能把参考素材带进提示词
-        if (c.get("model_mode") == "unified"
-                and not _reference_hint and not _skill_active):
+        _use_unified = (c.get("model_mode") == "unified"
+                        and not _reference_hint and not _skill_active)
+        _tracing.record("mode", {
+            "model_mode": c.get("model_mode"),
+            "selected": "unified" if _use_unified else "text",
+            "unified_blocked_by": (
+                ["candidates"] if _reference_hint else []
+            ) + (["mentor_skill"] if _skill_active else []),
+        })
+        _tracing.set_mode("unified" if _use_unified else "text")
+        if _use_unified:
             _unified_result = _handle_unified_mode(
                 c,
                 contact_name=contact_name,
@@ -210,21 +241,25 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
             )
     except Exception as e:
         G.logger.error("生成回复失败: %s", e)
+        _tracing.finish("failed", reason=f"generate_exception: {e}")
         return False
 
     if not reply:
         G.logger.warning("模型未生成可用回复")
+        _tracing.finish("failed", reason="empty_reply")
         return False
-    
+
     # 发送前再次检查是否已停止
     if not G.is_running:
         G.logger.info("已收到停止信号，取消发送回复")
+        _tracing.finish("failed", reason="stopped_before_send")
         return False
 
     _lines_to_send = [reply]
     G.logger.info("开始发送回复: %s", " / ".join(_lines_to_send)[:80])
     _vision_key, _vision_model, _vision_url = get_active_model_config(c, "vision")
     _sent_lines = []
+    _send_records = []
     for _line_idx, _line in enumerate(_lines_to_send):
         if not G.is_running:
             G.logger.info("已收到停止信号，取消剩余回复")
@@ -242,6 +277,7 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
         )
         G.logger.info("rpa_executor.send_message 返回: %s (%d/%d)",
                       _ok_line, _line_idx + 1, len(_lines_to_send))
+        _send_records.append({"index": _line_idx, "ok": bool(_ok_line), "text": _line})
         if not _ok_line:
             break
         _sent_lines.append(_line)
@@ -250,6 +286,12 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
     ok = bool(_sent_lines)
     if ok and len(_sent_lines) < len(_lines_to_send):
         G.logger.warning("部分气泡发送失败: %d/%d", len(_sent_lines), len(_lines_to_send))
+    _tracing.record("send", {
+        "bubbles": _lines_to_send,
+        "results": _send_records,
+        "sent": len(_sent_lines),
+        "partial": bool(ok and len(_sent_lines) < len(_lines_to_send)),
+    })
     
     if ok:
         # 网页平台：发送成功后才把对方消息标记为已回复
@@ -287,9 +329,18 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 G.logger.warning("话题账本更新失败: %s", e)
         G.rate_limiter.record_reply()
         G.logger.info("自动回复成功: %s", " / ".join(_sent_lines))
+        _tracing.record("side_effects", {
+            "memory": bool(c.get("enable_memory", True)),
+            "mark_replied": bool(_is_web_config(c)),
+            "ledger": bool(_skill_active),
+            "rate_limiter": True,
+        })
+        _tracing.finish("partial" if len(_sent_lines) < len(_lines_to_send) else "sent",
+                        final_reply=" / ".join(_sent_lines))
         return True
 
     G.logger.error("自动回复发送失败")
+    _tracing.finish("failed", reason="send_failed")
     return False
 
 
@@ -306,6 +357,8 @@ def process_message():
 
     if not G.window_helper.is_im_running():
         G.logger.error("目标软件未运行")
+        _tracing.start_turn(trigger={"source": "process"})
+        _tracing.finish("skipped", reason="im_not_running")
         with G.processing_lock:
             G.processing = False
         return
@@ -326,6 +379,8 @@ def process_message():
     config_error = _validate_ai_config(c)
     if config_error:
         G.logger.error(config_error)
+        _tracing.start_turn(trigger={"source": "process"})
+        _tracing.finish("skipped", reason=f"config_error: {config_error}")
         with G.processing_lock:
             G.processing = False
         return
@@ -340,6 +395,8 @@ def process_message():
         can_reply, reason = G.rate_limiter.can_reply(check_lock=False)
         if not can_reply:
             G.logger.info("本次跳过回复: %s", reason)
+            _tracing.start_turn(trigger={"source": "process"})
+            _tracing.finish("skipped", reason=f"rate_limited: {reason}")
             return
 
         G.logger.info("[诊断] rate_limiter.can_reply 通过，进入批量处理循环")
@@ -384,10 +441,19 @@ def process_message():
                 or (_platform_cfg.get("message_detection", {}) or {}).get("method") == "unread_poll"
             )
 
+            _tracing.start_turn(trigger={
+                "source": "unread_loop",
+                "hwnd": active_hwnd,
+                "platform": c.get("active_platform", ""),
+                "is_web": _is_web,
+            })
+            _rec_t0 = time.time()
             result = _recognize_current_chat(c)
             G.logger.info("[诊断] _recognize_current_chat 返回: %s", "有结果" if result else "None")
             if not result:
                 G.logger.warning("当前会话识别失败，尝试下一个")
+                _tracing.finish("skipped", reason="recognition_failed",
+                                elapsed_ms=int((time.time() - _rec_t0) * 1000))
                 if _is_web:
                     # 识别失败也要脱钩，避免会话保持打开导致后续新消息不出角标
                     _disengage_web(c)
@@ -400,6 +466,21 @@ def process_message():
             is_group = result.get("is_group", False)
             group_member_count = result.get("group_member_count", 0) or 0
             G.current_unread_contact = contact_name
+            _tracing.set_contact(
+                contact_name,
+                platform=c.get("active_platform", ""),
+                is_group=is_group,
+                group_member_count=group_member_count,
+            )
+            _tracing.record("recognition", {
+                "contact": contact_name,
+                "is_group": is_group,
+                "group_member_count": group_member_count,
+                "has_message": result.get("has_message"),
+                "recognition_empty": result.get("recognition_empty"),
+                "elapsed_ms": int((time.time() - _rec_t0) * 1000),
+                "messages": messages,
+            })
 
             # 网页平台的临时跳过名单（例如测试时只回复某个人）
             if _is_web:
@@ -410,6 +491,7 @@ def process_message():
                     G.logger.info("网页会话「%s」在跳过名单中，不自动回复", contact_name)
                     if c.get("enable_memory", True) and messages:
                         _save_messages(c, contact_name, messages, is_group=False)
+                    _tracing.finish("skipped", reason="skip_contacts")
                     _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
@@ -432,13 +514,22 @@ def process_message():
                     G.logger.info("网页会话「%s」语音转文字失败，发送固定兜底", contact_name)
                     if c.get("enable_memory", True) and messages:
                         _save_messages(c, contact_name, messages, is_group=False)
+                    _fixed_text = "我这会儿不方便听语音，打字跟我说吧～"
                     _fb_ok = _send_fixed_reply(
                         c, contact_name,
-                        "我这会儿不方便听语音，打字跟我说吧～",
+                        _fixed_text,
                         save_memory=False)
                     if _fb_ok:
                         _cooldown.record_replied(_unread_key)
                         _WEB_LAST_OTHER_SIG[contact_name] = web_other_signature(messages)
+                    _tracing.record("send", {
+                        "bubbles": [_fixed_text],
+                        "fixed": True,
+                        "sent": 1 if _fb_ok else 0,
+                    })
+                    _tracing.finish("sent" if _fb_ok else "failed",
+                                    reason=None if _fb_ok else "fixed_reply_failed",
+                                    final_reply=_fixed_text if _fb_ok else None)
                     _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
@@ -450,12 +541,14 @@ def process_message():
                         G.logger.warning(
                             "网页会话「%s」连续多次识别为空或最新不是对方消息，"
                             "按识别失败处理，不计入无新消息冷却", contact_name)
+                        _tracing.finish("skipped", reason="recognition_empty")
                         _disengage_web(c)
                         check_mode = False
                         stay_on_current = False
                         continue
                     G.logger.info("网页会话「%s」没有新的对方文本消息，跳过并计数", contact_name)
                     _cooldown.record_no_new(_unread_key)
+                    _tracing.finish("skipped", reason="no_new_other_message")
                     _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
@@ -467,6 +560,7 @@ def process_message():
                 if _WEB_LAST_OTHER_SIG.get(contact_name) == _web_sig:
                     G.logger.info("网页会话「%s」的对方消息与上次已回复相同，跳过并计数", contact_name)
                     _cooldown.record_no_new(_unread_key)
+                    _tracing.finish("skipped", reason="duplicate_other_signature")
                     _disengage_web(c)
                     check_mode = False
                     stay_on_current = False
@@ -477,6 +571,7 @@ def process_message():
                 G.logger.info("群聊回复已关闭，跳过群聊「%s」", contact_name)
                 if c.get("enable_memory", True):
                     _save_messages(c, contact_name, messages, is_group=True)
+                _tracing.finish("skipped", reason="group_reply_disabled")
                 check_mode = False
                 stay_on_current = False
                 continue
@@ -507,6 +602,7 @@ def process_message():
                             G.logger.info("群聊白名单过滤：发送者「%s」不在白名单中，跳过", _last_sender)
                             if c.get("enable_memory", True) and contact_name:
                                 _save_messages(c, contact_name, messages, is_group=True)
+                            _tracing.finish("skipped", reason="group_sender_not_whitelisted")
                             check_mode = False
                             stay_on_current = False
                             continue
@@ -514,6 +610,7 @@ def process_message():
                         G.logger.info("群聊direct模式：无人@我，跳过")
                         if c.get("enable_memory", True) and contact_name:
                             _save_messages(c, contact_name, messages, is_group=True)
+                        _tracing.finish("skipped", reason="group_no_mention")
                         check_mode = False
                         stay_on_current = False
                         continue
@@ -532,6 +629,8 @@ def process_message():
                             G.logger.info("群聊概率过滤，跳过（rate=%.2f）", _group_rate)
                             if c.get("enable_memory", True) and contact_name:
                                 _save_messages(c, contact_name, messages, is_group=True)
+                            _tracing.finish("skipped", reason="group_rate_skipped",
+                                            rate=_group_rate)
                             check_mode = False
                             stay_on_current = False
                             continue
@@ -547,6 +646,7 @@ def process_message():
                     stay_on_current = True
                 else:
                     G.logger.info("当前联系人无新消息，移到下一个")
+                    _tracing.finish("skipped", reason="check_mode_no_new")
                     check_mode = False
                     stay_on_current = False
                     continue
@@ -574,6 +674,7 @@ def process_message():
                     G.logger.info("私聊白名单过滤：联系人「%s」不在白名单中，只记录消息", contact_name)
                     if c.get("enable_memory", True) and contact_name:
                         _save_messages(c, contact_name, messages, is_group=False)
+                    _tracing.finish("skipped", reason="private_not_whitelisted")
                     if _is_web:
                         _disengage_web(c)
                     check_mode = False
@@ -589,6 +690,8 @@ def process_message():
                 )
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                _tracing.finish("skipped", reason="human_transfer",
+                                trigger=transfer_result.get("trigger"))
                 if _is_web:
                     _disengage_web(c)
                 check_mode = False
@@ -600,6 +703,7 @@ def process_message():
                 G.logger.info("会话 %s 本次不回复: %s", contact_name, reason)
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                _tracing.finish("skipped", reason=f"should_reply: {reason}")
                 if _is_web:
                     _disengage_web(c)
                 if stay_on_current:
@@ -619,6 +723,9 @@ def process_message():
                     G.logger.info("刷屏检测触发: 联系人「%s」在 %ds 内重复发送「%s」共 %d 次（阈值 %d），进入冷却 %ds",
                                 contact_name, G.spam_tracker.window_seconds, spam_text, spam_count,
                                 G.spam_tracker.threshold, G.spam_tracker.cooldown_seconds)
+                _tracing.finish("skipped",
+                                reason="spam_cooldown" if in_cooldown else "spam_detected",
+                                spam_text=spam_text, spam_count=spam_count)
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
                 if _is_web:
@@ -647,11 +754,13 @@ def process_message():
                     )
                     if not _unified_result:
                         G.logger.warning("全模态统一调用失败，跳过")
+                        _tracing.finish("failed", reason="unified_call_failed")
                         reply_ok = False
                     else:
                         reply_text = _unified_result.get("reply")
                         if not reply_text:
                             G.logger.warning("全模态调用未生成回复，跳过")
+                            _tracing.finish("failed", reason="unified_empty_reply")
                             reply_ok = False
                         else:
                             G.logger.info("全模态统一调用: contact=%s, is_group=%s, reply长度=%d",
@@ -669,6 +778,10 @@ def process_message():
                                 mixed_threshold=c.get("mixed_threshold", 20),
                                 english_paste_threshold=c.get("english_paste_threshold", 50),
                             )
+                            _tracing.record("send", {
+                                "bubbles": [reply_text],
+                                "sent": 1 if _send_ok else 0,
+                            })
                             if _send_ok:
                                 G.rate_limiter.record_reply()
                                 G.logger.info("全模态自动回复成功: %s", reply_text[:50])
@@ -681,9 +794,15 @@ def process_message():
                                     else:
                                         add_message_with_translation(contact_name, "self", reply_text,
                                             api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s)
+                                _tracing.record("side_effects", {
+                                    "memory": bool(c.get("enable_memory", True)),
+                                    "rate_limiter": True,
+                                })
+                                _tracing.finish("sent", final_reply=reply_text)
                                 reply_ok = True
                             else:
                                 G.logger.error("全模态回复发送失败")
+                                _tracing.finish("failed", reason="send_failed")
                                 reply_ok = False
 
                 # ===== 分离模式（默认）：文本AI生成回复 =====
@@ -694,6 +813,7 @@ def process_message():
                 G.logger.info("联系人「%s」在黑名单中，记录消息但不自动回复", contact_name)
                 if c.get("enable_memory", True) and contact_name:
                     _save_messages(c, contact_name, messages, is_group=is_group)
+                _tracing.finish("skipped", reason="blacklist")
                 reply_ok = False
 
             if _is_web and _cooldown is not None and reply_ok:
@@ -866,7 +986,9 @@ def process_message():
 
     except Exception as e:
         G.logger.error("处理消息异常: %s", e, exc_info=True)
+        _tracing.finish("failed", reason=f"process_exception: {e}")
     finally:
+        _tracing.finish("abandoned", reason="ended_without_outcome")
         G.logger.info("进入 finally 块，准备恢复监控")
         G.rate_limiter.unlock_messages()
         # ★ 只恢复当前处理窗口的监控（其他窗口一直在监听）

@@ -1042,6 +1042,28 @@ function createWindow() {
     icon: windowIcon,
   });
 
+  // ====== 调试快捷键兜底 ======
+  // Electron 默认菜单把 Ctrl+Y 当成 Redo，页面收不到 keydown。
+  // 在主进程拦截两步快捷键（Ctrl+Y → 2 秒内 Ctrl+7），并阻止菜单动作。
+  let _debugCtrlYAt = 0;
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.shift || input.alt || input.meta) return;
+    const key = String(input.key || '').toLowerCase();
+    const code = String(input.code || '');
+    if (key === 'y' || code === 'KeyY') {
+      event.preventDefault();
+      _debugCtrlYAt = Date.now();
+      return;
+    }
+    if ((key === '7' || code === 'Digit7') && _debugCtrlYAt && Date.now() - _debugCtrlYAt < 2000) {
+      _debugCtrlYAt = 0;
+      event.preventDefault();
+      mainWindow.webContents.executeJavaScript(
+        "if (typeof toggleDebugLog === 'function') toggleDebugLog();"
+      ).catch(() => {});
+    }
+  });
+
   // ====== 强制窗口显示（3 层保险）======
   // 第 1 层：200ms 后强制 show（不等 did-finish-load）
   //         透明窗口的 loading 页面有实色背景，show 后立即可见

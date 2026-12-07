@@ -59,6 +59,10 @@ from core.app_init import _clean_stale_caches, setup_logging, init_config, init_
 _clean_stale_caches()
 logger = setup_logging()
 config = init_config()
+
+from core import trace_store
+trace_store.init()
+
 _rpa_executor = init_components(config, logger)
 
 # ========== FastAPI 应用 ==========
@@ -159,6 +163,7 @@ from api.routes_report import register_report_routes
 from api.routes_preview import register_preview_routes
 from api.routes_platform import register_platform_routes
 from api.routes_mobile import register_mobile_routes
+from api.routes_trace import register_trace_routes
 
 register_core_routes(app)
 register_memory_routes(app)
@@ -167,6 +172,7 @@ register_report_routes(app)
 register_preview_routes(app)
 register_platform_routes(app)
 register_mobile_routes(app)
+register_trace_routes(app)
 
 # ========== 前端静态文件挂载（必须最后注册）==========
 from api.routes_core import get_frontend_dir

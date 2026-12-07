@@ -31,6 +31,8 @@ DEFAULT_CONFIG = {
     "lan_access_enabled": False,  # 是否允许同一局域网内的手机访问（重启生效）
     "auto_launch": True,  # 打包版是否开机自启（Electron 读取，false 可关闭）
     "enable_memory": True, "memory_max_context": 50, "memory_max_storage_gb": 5.0,
+    # ====== 回合链路追踪（本地 SQLite，默认常开）======
+    "trace_enabled": True, "trace_retention_days": 30, "trace_max_mb": 500,
     "input_mode": "mixed", "reply_language": "auto",
     "english_paste_threshold": 70, "max_chinese_reply_len": 100, "max_english_reply_len": 200,
     "product_recommend_enabled": False, "products": [],
