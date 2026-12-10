@@ -1,0 +1,1050 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/auth/client-js",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:199"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/config-status",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:236"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/shared-secret",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:302"
+  },
+  {
+    "method": "POST",
+    "path": "/api/auth/sign-license",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:256"
+  },
+  {
+    "method": "GET",
+    "path": "/api/auth/token",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:288"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/blacklist",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:182"
+  },
+  {
+    "method": "GET",
+    "path": "/api/blacklist",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_memory.py:168"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/blacklist",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:172"
+  },
+  {
+    "method": "GET",
+    "path": "/api/config",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_core.py:397"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/config",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_core.py:458"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/custom-regions",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:783"
+  },
+  {
+    "method": "GET",
+    "path": "/api/custom-regions",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:719"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/custom-regions",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:731"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/custom-window",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:799"
+  },
+  {
+    "method": "GET",
+    "path": "/api/dpi-scale",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:668"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/dpi-scale",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:694"
+  },
+  {
+    "method": "GET",
+    "path": "/api/dry-run",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_preview.py:195"
+  },
+  {
+    "method": "GET",
+    "path": "/api/dry-run/status",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_preview.py:269"
+  },
+  {
+    "method": "POST",
+    "path": "/api/dry-run/stop",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_preview.py:262"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/context",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:284"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/cooldown",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:449"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/disengage",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:437"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/open-next",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:221"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/read-current",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:245"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/review",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:353"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/scan",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:195"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/send",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:415"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/session/end",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:160"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/session/heartbeat",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:147"
+  },
+  {
+    "method": "POST",
+    "path": "/api/ext/session/start",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_ext.py:114"
+  },
+  {
+    "method": "GET",
+    "path": "/api/ext/state",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_ext.py:168"
+  },
+  {
+    "method": "POST",
+    "path": "/api/fetch-contact-id/{contact_name}",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:146"
+  },
+  {
+    "method": "GET",
+    "path": "/api/hardware_id",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:345"
+  },
+  {
+    "method": "GET",
+    "path": "/api/human-transfer/config",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:38"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/human-transfer/config",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:43"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/human-transfer/log",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:60"
+  },
+  {
+    "method": "GET",
+    "path": "/api/human-transfer/log",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:56"
+  },
+  {
+    "method": "POST",
+    "path": "/api/human-transfer/test-sound",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:65"
+  },
+  {
+    "method": "GET",
+    "path": "/api/identity",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_memory.py:124"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/identity/{contact_name}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:119"
+  },
+  {
+    "method": "GET",
+    "path": "/api/identity/{contact_name}",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_memory.py:105"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/identity/{contact_name}",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:114"
+  },
+  {
+    "method": "GET",
+    "path": "/api/integrity/check",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:610"
+  },
+  {
+    "method": "GET",
+    "path": "/api/integrity/restore/{filename:path}",
+    "danger": true,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:640"
+  },
+  {
+    "method": "GET",
+    "path": "/api/knowledge/list",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:77"
+  },
+  {
+    "method": "POST",
+    "path": "/api/knowledge/retrieve",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:111"
+  },
+  {
+    "method": "GET",
+    "path": "/api/knowledge/sections",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:137"
+  },
+  {
+    "method": "POST",
+    "path": "/api/knowledge/upload",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:83"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/knowledge/{filename}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:102"
+  },
+  {
+    "method": "POST",
+    "path": "/api/logout-user",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:597"
+  },
+  {
+    "method": "GET",
+    "path": "/api/logs",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_report.py:500"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/all",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:59"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/contact/{contact_name}",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:47"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/contact/{contact_name}",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:41"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/contact/{contact_name}/{message_index}",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:53"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/contacts",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:37"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/export",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:69"
+  },
+  {
+    "method": "POST",
+    "path": "/api/memory/extract",
+    "danger": false,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_report.py:32"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/group/export",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:99"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/group/{group_name}",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:87"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/group/{group_name}",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:79"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/group/{group_name}/{message_index}",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:93"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/groups",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:75"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/memory/groups/all",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_memory.py:64"
+  },
+  {
+    "method": "GET",
+    "path": "/api/memory/stats",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_memory.py:33"
+  },
+  {
+    "method": "GET",
+    "path": "/api/message-detection/test",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_platform.py:236"
+  },
+  {
+    "method": "GET",
+    "path": "/api/message-detection/windows",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_platform.py:312"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/access",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:541"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/mobile/access",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:552"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/check",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:348"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/config",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:380"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/mobile/config",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:441"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/control",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:307"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/devices",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:576"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/mobile/devices/{device_id}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:580"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/pair",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:194"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/pairing-code/rotate",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:572"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/pairing-info",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:566"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/ping",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:206"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/screenshot",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_mobile.py:506"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/send",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:487"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/session",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_mobile.py:238"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mobile/state",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_mobile.py:217"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mobile/window",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_mobile.py:319"
+  },
+  {
+    "method": "GET",
+    "path": "/api/modes",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:211"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/modes/active",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:227"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/modes/active/{name:path}",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:222"
+  },
+  {
+    "method": "POST",
+    "path": "/api/modes/create",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:252"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/modes/toggle",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:215"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/modes/{name:path}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:246"
+  },
+  {
+    "method": "GET",
+    "path": "/api/modes/{name:path}",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:232"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/modes/{name:path}",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:239"
+  },
+  {
+    "method": "POST",
+    "path": "/api/opencv-preview",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_preview.py:29"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/convert-voice",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:499"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/disengage-chat",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:509"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/force-cooldown",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:441"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/message-recognition",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:528"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/poll-scan",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:422"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/send-reply",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:668"
+  },
+  {
+    "method": "POST",
+    "path": "/api/platform-debug/unread-detection",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:330"
+  },
+  {
+    "method": "GET",
+    "path": "/api/platforms",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_platform.py:35"
+  },
+  {
+    "method": "GET",
+    "path": "/api/platforms/active",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_platform.py:65"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/platforms/active",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:72"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/platforms/{name}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:143"
+  },
+  {
+    "method": "GET",
+    "path": "/api/platforms/{name}",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_platform.py:225"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/platforms/{name}",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:187"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/platforms/{name}",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_platform.py:124"
+  },
+  {
+    "method": "POST",
+    "path": "/api/quit",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_report.py:522"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/self-identity",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:139"
+  },
+  {
+    "method": "GET",
+    "path": "/api/self-identity",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_memory.py:130"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/self-identity",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_memory.py:134"
+  },
+  {
+    "method": "POST",
+    "path": "/api/simulate-message",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_preview.py:281"
+  },
+  {
+    "method": "POST",
+    "path": "/api/start",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:350"
+  },
+  {
+    "method": "GET",
+    "path": "/api/stats/report",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_report.py:241"
+  },
+  {
+    "method": "POST",
+    "path": "/api/stats/reset",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_report.py:510"
+  },
+  {
+    "method": "GET",
+    "path": "/api/status",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_core.py:319"
+  },
+  {
+    "method": "POST",
+    "path": "/api/stop",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:383"
+  },
+  {
+    "method": "GET",
+    "path": "/api/storage",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_report.py:208"
+  },
+  {
+    "method": "POST",
+    "path": "/api/switch-user",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_core.py:588"
+  },
+  {
+    "method": "POST",
+    "path": "/api/switch-wechat-window",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:302"
+  },
+  {
+    "method": "POST",
+    "path": "/api/toggle-wechat-window",
+    "danger": false,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:269"
+  },
+  {
+    "method": "GET",
+    "path": "/api/token-stats",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:160"
+  },
+  {
+    "method": "POST",
+    "path": "/api/token-stats/clear-history",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:204"
+  },
+  {
+    "method": "POST",
+    "path": "/api/token-stats/reset",
+    "danger": true,
+    "write": true,
+    "sensitive": false,
+    "source": "routes_features.py:199"
+  },
+  {
+    "method": "GET",
+    "path": "/api/traces",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_trace.py:121"
+  },
+  {
+    "method": "POST",
+    "path": "/api/traces/clear",
+    "danger": true,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_trace.py:134"
+  },
+  {
+    "method": "GET",
+    "path": "/api/traces/filters",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_trace.py:130"
+  },
+  {
+    "method": "GET",
+    "path": "/api/traces/{trace_id}",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_trace.py:140"
+  },
+  {
+    "method": "GET",
+    "path": "/api/traces/{trace_id}/export",
+    "danger": false,
+    "write": false,
+    "sensitive": true,
+    "source": "routes_trace.py:192"
+  },
+  {
+    "method": "POST",
+    "path": "/api/traces/{trace_id}/replay",
+    "danger": false,
+    "write": true,
+    "sensitive": true,
+    "source": "routes_trace.py:149"
+  },
+  {
+    "method": "GET",
+    "path": "/api/wechat-windows",
+    "danger": false,
+    "write": false,
+    "sensitive": false,
+    "source": "routes_features.py:325"
+  }
+]

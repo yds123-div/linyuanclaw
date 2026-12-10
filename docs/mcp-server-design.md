@@ -5,6 +5,22 @@
 - 分支：`feat/mcp-server`
 - 结论来源：grilling 五轮决策（2026-12-10）
 
+## 实现状态（2026-12-10）
+
+M0–M6 已实现：
+
+- `linyuanclaw_mcp/`：stdio MCP server，默认 22 个工具；`LINYUANCLAW_MCP_ADMIN=1` 时额外注册 6 个管理工具。
+- 后端新增 `python/api/routes_ext.py`（12 个 `/api/ext/*` 端点）与 `python/api/manual_send.py`（手机端与 MCP 共用的发送核心）。
+- `linyuanclaw_mcp/route_manifest.json`：从 `python/api/routes_*.py` 生成，共 131 条（120 条原路由 + 11 条 ext），其中 32 条标记为 danger。
+- MCP Prompt `mentor_skill` 已接入；`lc_api_call` 自动脱敏 `/api/config` 的 Key。
+- 测试：`tests/test_mcp_backend.py`、`tests/test_mcp_tools.py`、`tests/test_ext_routes.py`；另做过 stub 后端 + 真 MCP 客户端的端到端验证。
+
+与最初设计的偏差（有意为之）：
+
+- 人工发送不套用自动回复的「回复概率 / 深夜 30% / 每小时上限」——这些是防刷屏的自动策略，不是人工操作权限。确定性的会话核对、黑名单、违禁词、转人工仍强制生效。
+- 话术库（外部付费接口）v1 不注册工具，保留 `LINYUANCLAW_MCP_SCRIPT_LOOKUP` 开关位。
+- v1 只支持「处理下一个未读」；按联系人名定位会话留待后续。
+
 ---
 
 ## 1. 目标

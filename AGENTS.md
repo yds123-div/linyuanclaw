@@ -15,3 +15,4 @@
 - 回复生成/候选评分/话题或聊天节奏/链路：见 [docs/reply-pipeline.md](docs/reply-pipeline.md)
 - 删除/重构功能前：见 [docs/refactor-checklist.md](docs/refactor-checklist.md)
 - 恋爱军师提示词：运行时内核在 `python/ai/prompts/mentor_skill_core.md`，加载逻辑在 `python/ai/skill_loader.py`；来源与许可见 `NOTICES` 和 `python/ai/prompts/LICENSE.goutoujunshi`
+- MCP 适配层：设计见 [docs/mcp-server-design.md](docs/mcp-server-design.md)，使用见 [docs/mcp-server.md](docs/mcp-server.md)；启动 `python mcp_server.py`；相关测试 `tests/test_mcp_*.py`、`tests/test_ext_routes.py`；路由清单用 `python scripts/gen_mcp_manifest.py` 重新生成

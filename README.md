@@ -186,6 +186,25 @@
 
 ---
 
+## MCP 适配层（可选）
+
+同机运行的 AI 客户端（Claude Code 等）可以通过 MCP 驱动本项目：扫描未读、读取当前会话、由客户端生成回复、评审后真实发送。回复由客户端生成，项目内置模型不参与主链路。
+
+- 默认只开放读取与编排；危险操作（退出/删记忆/改配置）需要 `LINYUANCLAW_MCP_ADMIN=1` 显式解锁
+- 发送默认执行会话核对、黑名单、违禁词、转人工检查
+- 不监听公网，不做远程托管
+
+使用说明见 [docs/mcp-server.md](docs/mcp-server.md)，设计稿见 [docs/mcp-server-design.md](docs/mcp-server-design.md)。
+
+安装适配层依赖：
+
+```bash
+python/venv/Scripts/python.exe -m pip install -r requirements-mcp.txt
+claude mcp add linyuanclaw -- "D:\project\linyuanclaw\python\venv\Scripts\python.exe" "D:\project\linyuanclaw\mcp_server.py"
+```
+
+---
+
 ## 目录结构
 
 ```

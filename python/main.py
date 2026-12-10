@@ -164,6 +164,7 @@ from api.routes_preview import register_preview_routes
 from api.routes_platform import register_platform_routes
 from api.routes_mobile import register_mobile_routes
 from api.routes_trace import register_trace_routes
+from api.routes_ext import register_ext_routes
 
 register_core_routes(app)
 register_memory_routes(app)
@@ -173,6 +174,7 @@ register_preview_routes(app)
 register_platform_routes(app)
 register_mobile_routes(app)
 register_trace_routes(app)
+register_ext_routes(app)
 
 # ========== 前端静态文件挂载（必须最后注册）==========
 from api.routes_core import get_frontend_dir

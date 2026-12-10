@@ -53,28 +53,17 @@ def register_mobile_routes(app):
     from ai.chat_memory import (
         get_all_contacts, get_contact_messages,
         get_all_groups, get_group_messages,
-        add_message, add_group_message,
     )
     from ai.human_transfer import get_transfer_log
 
     _summary_cache = {"time": 0.0, "data": None}
     _windows_cache = {"time": 0.0, "data": []}
     _state_lock = threading.Lock()
-    _send_lock = threading.Lock()
 
     # ==================== 工具函数 ====================
 
     def _today():
         return datetime.now().strftime("%Y-%m-%d")
-
-    def _norm_name(value):
-        return re.sub(r"\s+", "", str(value or "")).strip().lower()
-
-    def _same_name(a, b):
-        na, nb = _norm_name(a), _norm_name(b)
-        if not na or not nb:
-            return False
-        return na == nb or na in nb or nb in na
 
     def _raw_windows():
         now = time.time()
@@ -473,121 +462,24 @@ def register_mobile_routes(app):
 
     # ==================== 手机端：人工代发 / 截图 ====================
 
-    def _current_contact():
-        try:
-            from ai.vision_analyzer import capture_chat_image
-            from core.chat_recognizer import _ocr_contact_name
-            img = capture_chat_image(G.window_helper)
-            return _ocr_contact_name(img) or ""
-        except Exception as exc:
-            if getattr(G, "logger", None):
-                G.logger.warning("手机端识别当前会话失败: %s", exc)
-            return ""
-
     @app.post("/api/mobile/send")
     def mobile_send(body: dict):
-        text = str(body.get("text") or "").strip()
-        if not text:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "内容不能为空"})
-        if len(text) > 300:
-            return JSONResponse(status_code=400, content={"ok": False, "error": "单条不超过 300 字"})
+        from api.manual_send import ManualSendError, send_manual_reply
 
-        contact = str(body.get("contact") or "").strip()
-        is_group = bool(body.get("is_group"))
-        force = bool(body.get("force"))
         try:
             hwnd = int(body.get("hwnd") or 0)
         except (TypeError, ValueError):
             hwnd = 0
-
-        with G.processing_lock:
-            if G.processing:
-                return JSONResponse(status_code=409, content={
-                    "ok": False, "error": "自动回复正在处理消息，请稍后再发"})
-
-        if not _send_lock.acquire(blocking=False):
-            return JSONResponse(status_code=409, content={"ok": False, "error": "上一条消息还在发送"})
         try:
-            hwnd = _pick_hwnd(hwnd)
-            if not hwnd:
-                return JSONResponse(status_code=404, content={"ok": False, "error": "没有可用的聊天窗口"})
-            if not G.window_helper.is_hwnd_enabled(hwnd) and not force:
-                return JSONResponse(status_code=409, content={
-                    "ok": False, "error": "该窗口已停用，请先启用或选择强制发送"})
-
-            G.window_helper.set_active_hwnd(hwnd)
-            G.window_helper.bring_to_front(hwnd)
-            time.sleep(0.25)
-
-            current = _current_contact()
-            verified = False
-            if contact and current:
-                if _same_name(current, contact):
-                    verified = True
-                elif not force:
-                    return JSONResponse(status_code=409, content={
-                        "ok": False,
-                        "error": f"电脑当前打开的是「{current}」，不是「{contact}」",
-                        "current_contact": current,
-                        "unverified": False,
-                    })
-            elif not force:
-                return JSONResponse(status_code=409, content={
-                    "ok": False,
-                    "error": "无法确认电脑当前打开的会话，请查看截图后选择强制发送",
-                    "current_contact": current,
-                    "unverified": True,
-                })
-
-            c = get_config()
-            speed_min = int(c.get("typing_speed_min", 100) or 100)
-            speed_max = int(c.get("typing_speed_max", 120) or 120)
-            if speed_max < speed_min:
-                speed_max = speed_min
-
-            G.manual_send_active = True
-            G.rate_limiter.lock_messages()
-            G.monitor.pause(hwnd)
-            try:
-                ok = G.rpa_executor.send_message(
-                    text,
-                    speed_min=speed_min,
-                    speed_max=speed_max,
-                    input_mode=c.get("input_mode", "mixed"),
-                    mixed_threshold=int(c.get("mixed_threshold", 60) or 60),
-                    english_paste_threshold=int(c.get("english_paste_threshold", 70) or 70),
-                )
-            finally:
-                G.monitor.resume(hwnd)
-                G.rate_limiter.unlock_messages()
-                G.manual_send_active = False
-
-            if not ok:
-                return JSONResponse(status_code=500, content={"ok": False, "error": "打字或发送失败，请查看电脑端日志"})
-
-            # 只有确认会话一致时才记到目标联系人；强制发送时记到当前窗口，
-            # 避免把消息写进错误的联系人记忆。
-            mem_contact = contact if verified else (current or contact)
-            if mem_contact:
-                try:
-                    if mem_contact in set(get_all_groups()):
-                        add_group_message(mem_contact, "self", text, source="manual")
-                    else:
-                        add_message(mem_contact, "self", text, source="manual")
-                except Exception:
-                    pass
-            if getattr(G, "logger", None):
-                G.logger.info("手机端人工代发: contact=%s verified=%s len=%d",
-                              contact or current or "当前窗口", verified, len(text))
-            return {
-                "ok": True,
-                "sent": text,
-                "current_contact": current or contact,
-                "verified": verified,
-            }
-        finally:
-            G.manual_send_active = False
-            _send_lock.release()
+            return send_manual_reply(
+                str(body.get("text") or ""),
+                contact=str(body.get("contact") or "").strip(),
+                is_group=bool(body.get("is_group")),
+                force=bool(body.get("force")),
+                hwnd=hwnd,
+            )
+        except ManualSendError as exc:
+            return JSONResponse(status_code=exc.status, content=exc.payload)
 
     @app.get("/api/mobile/screenshot")
     def mobile_screenshot(hwnd: int = 0):

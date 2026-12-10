@@ -350,6 +350,13 @@ def register_core_routes(app):
     async def start():
         if G.is_running:
             return {"message": "已在运行中"}
+        try:
+            from api.routes_ext import is_external_active
+
+            if is_external_active():
+                raise HTTPException(409, "external_session_active: 先结束 MCP 外部会话")
+        except ImportError:
+            pass
         if not G.window_helper.is_im_running():
             raise HTTPException(400, "目标软件未运行")
         err = _validate_ai_config(get_config())
