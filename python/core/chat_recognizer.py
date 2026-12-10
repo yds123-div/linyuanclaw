@@ -569,29 +569,41 @@ def _is_directed_at_me(messages: list, my_name: str) -> bool:
 
 
 def _save_messages(c: dict, contact_name: str, messages, is_group: bool = False, mark_replied: bool = False):
-    """保存截图消息到记忆（忽略 self 消息，self 由回复发送后自动保存）"""
-    from ai.chat_memory import add_message, add_group_message, add_message_with_translation
-    
+    """保存截图消息到记忆。
+
+    以记忆为权威，只补 OCR 窗口里记忆没有的新消息；人工发送的 self 消息也会入库。
+    """
+    from ai.chat_memory import merge_ocr_messages, attach_translation_async
+
     if not c.get("enable_memory", True) or not contact_name:
-        return
-    from core.app_helpers import get_active_model_config
-    api_key, model, base_url = get_active_model_config(c, "chat")
-    dedup_limit = int(c.get("memory_max_context", 50) or 50)
-    for msg in messages:
-        role = msg.get("role")
-        content = str(msg.get("content", "")).strip()
-        sender = msg.get("sender")
-        if role == "self":
-            continue
-        if content:
-            if is_group:
-                add_group_message(contact_name, role, content,
-                    sender=sender, api_key=api_key, model=model, base_url=base_url,
-                    mark_replied=mark_replied, dedup_limit=dedup_limit)
-            else:
-                add_message_with_translation(contact_name, role, content,
-                    api_key=api_key, model=model, base_url=base_url,
-                    mark_replied=mark_replied, dedup_limit=dedup_limit)
+        return {"added": [], "skipped": 0, "order_conflict": False}
+
+    result = merge_ocr_messages(
+        contact_name,
+        messages or [],
+        is_group=is_group,
+        source_self="manual",
+        mark_replied=mark_replied,
+    )
+    if result.get("order_conflict"):
+        G.logger.warning(
+            "OCR 顺序与记忆冲突: 联系人=%s, 已按记忆序列合并（新增 %d 条）",
+            contact_name, len(result.get("added") or []),
+        )
+
+    # 英文消息的翻译保持原有行为：异步补翻译，不阻塞回复。
+    _added = [m for m in (result.get("added") or []) if m.get("role") == "other"]
+    if _added:
+        try:
+            from core.app_helpers import get_active_model_config
+            api_key, model, base_url = get_active_model_config(c, "chat")
+            for item in _added:
+                attach_translation_async(
+                    contact_name, item, is_group=is_group,
+                    api_key=api_key, model=model, base_url=base_url)
+        except Exception as exc:
+            G.logger.debug("调度消息翻译失败: %s", exc)
+    return result
 
 
 def _try_fetch_contact_id(c: dict, contact_name: str):

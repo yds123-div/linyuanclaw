@@ -12,7 +12,7 @@ from datetime import datetime
 from ai.reply_generator import generate_reply, generate_unified_reply
 from ai.chat_memory import (
     add_message, add_group_message, add_message_with_translation,
-    find_unreplied_messages, get_contact_id,
+    find_unreplied_messages, get_contact_id, get_messages_for_contact,
     save_contact_id as _save_contact_id,
     should_auto_reply, mark_message_replied,
 )
@@ -29,6 +29,75 @@ from core.app_helpers import _validate_ai_config, get_active_model_config
 
 # 网页平台：每个联系人上次已回复的“对方消息序列”签名
 _WEB_LAST_OTHER_SIG = {}
+
+# 已转人工的联系人（本次进程内生效，重启后清空）。
+_AI_HANDOFF_CONTACTS = set()
+
+
+def _run_state_update(contact_name: str, api_key: str, model: str,
+                      base_url: str, is_group: bool):
+    try:
+        from ai.contact_state import maybe_update_state
+        maybe_update_state(
+            contact_name,
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            is_group=is_group,
+        )
+    except Exception as exc:
+        G.logger.warning("更新联系人状态失败（不影响主流程）: %s", exc)
+
+
+def _schedule_state_update(contact_name: str, c: dict, is_group: bool = False):
+    """发送成功后后台更新结构化记忆，不阻塞回复链路。"""
+    if not contact_name or not c.get("context_state_enabled", True):
+        return
+    try:
+        key, model, url = get_active_model_config(c, "chat")
+        if not key:
+            return
+        threading.Thread(
+            target=_run_state_update,
+            args=(contact_name, key, model, url, is_group),
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        G.logger.debug("调度联系人状态更新失败: %s", exc)
+
+
+def _latest_other_from_memory(contact_name: str, is_group: bool = False) -> str:
+    """从权威记忆里取最后一条对方消息（不用 OCR 的窗口顺序）。"""
+    try:
+        msgs = get_messages_for_contact(contact_name, limit=20, is_group=is_group)
+    except Exception:
+        return ""
+    for msg in reversed(msgs):
+        if str(msg.get("role") or "") != "other":
+            continue
+        content = str(msg.get("content") or "").strip()
+        if content:
+            return content
+    return ""
+
+
+def _recent_self_messages(contact_name: str, limit: int = 5,
+                          is_group: bool = False) -> list:
+    """最近几条机器人自己发出的消息，用于复读检查。"""
+    try:
+        msgs = get_messages_for_contact(contact_name, limit=30, is_group=is_group)
+    except Exception:
+        return []
+    out = []
+    for msg in reversed(msgs):
+        if str(msg.get("role") or "") != "self":
+            continue
+        content = str(msg.get("content") or "").strip()
+        if content:
+            out.append(content)
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _is_web_config(c: dict) -> bool:
@@ -128,23 +197,104 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
     try:
         _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
 
-        # ===== 恋爱话术：候选只作参考，最终由技能/生成模型取舍 =====
+        # ===== 恋爱话术：抓取 → 本地过滤 → 模型评分 → 只保留 > 阈值 =====
+        _candidates_report = {}
         _reference_hint = None
         _candidates = []
         try:
-            from ai.script_lookup import fetch_candidates, filter_candidates
-            _candidates = fetch_candidates(messages, is_group=is_group)
-            if _candidates:
-                _candidates = filter_candidates(_candidates, messages)
-            if _candidates:
-                _reference_hint = {"candidates": _candidates}
-                G.logger.info("话术候选 %d 组，作为参考素材交给技能生成",
-                              len(_candidates))
+            from ai.script_lookup import prepare_candidates
+            # 评分优先用视觉/Flash 模型：实测 7-10s，聊天 max 模型要 21-26s 且易超时
+            _v_key, _v_model, _v_url = get_active_model_config(c, "vision")
+            _score_model = (c.get("script_lookup_score_model") or "").strip() or _v_model or _chat_model
+            if _v_model and _score_model == _v_model:
+                _score_key, _score_url = _v_key, _v_url
             else:
-                G.logger.info("无可用话术候选，走技能/普通 AI 回复")
+                _score_key, _score_url = _chat_key, _chat_url
+            _candidates_report = prepare_candidates(
+                messages,
+                is_group=is_group,
+                api_key=_score_key,
+                model=_score_model,
+                base_url=_score_url,
+            )
+            _reference_hint = _candidates_report.get("reference_hint")
+            _candidates = _candidates_report.get("selected") or []
+            if _candidates:
+                G.logger.info("话术候选 %d 组通过评分（门槛 >%.2f），作为优先参考素材",
+                              len(_candidates), _candidates_report.get("threshold", 0.85))
+            elif _candidates_report.get("score_error"):
+                G.logger.warning("话术评分失败，本轮不放候选素材: %s",
+                                 _candidates_report.get("score_error"))
+            else:
+                G.logger.info("无话术候选通过评分，走普通 AI 回复")
         except Exception as e:
-            G.logger.warning("话术候选获取失败: %s", e)
+            G.logger.warning("话术候选获取/评分失败: %s", e)
+            _candidates_report = {"error": str(e)}
             _reference_hint = None
+
+        # ===== 发送前门禁：AI 怀疑 / 阶段与边界 =====
+        _state = {}
+        _latest_other = _latest_other_from_memory(contact_name, is_group=is_group)
+        _recent_self = _recent_self_messages(contact_name, is_group=is_group)
+        try:
+            from ai.contact_state import get_state
+            _state = {} if is_group else get_state(contact_name)
+        except Exception as e:
+            G.logger.debug("读取联系人状态失败: %s", e)
+
+        # 对方已经在试探“你是不是 AI/机器人”：继续自动回复会越描越黑，转人工。
+        if (not is_group and c.get("ai_suspicion_handoff", True) and _latest_other):
+            try:
+                from ai.reply_guard import detect_ai_suspicion
+                if detect_ai_suspicion(_latest_other):
+                    G.logger.warning(
+                        "联系人「%s」在试探是否为 AI，暂停自动回复并转人工: %s",
+                        contact_name, _latest_other[:60])
+                    _AI_HANDOFF_CONTACTS.add(contact_name)
+                    if _is_web_config(c):
+                        _disengage_web(c)
+                    _tracing.finish("skipped", reason="ai_suspicion_handoff")
+                    return False
+            except Exception as e:
+                G.logger.debug("AI 怀疑检测失败: %s", e)
+
+        # 候选按关系阶段/边界过滤；全部被过滤时不再强制采用。
+        if _reference_hint:
+            try:
+                from ai.reply_guard import filter_candidates
+                _hint_cands = list(_reference_hint.get("candidates") or [])
+                _kept, _dropped = filter_candidates(_hint_cands, _state, _latest_other)
+                if _dropped:
+                    G.logger.info(
+                        "候选阶段门禁丢弃 %d 条: %s",
+                        len(_dropped), [d.get("gate_dropped") for d in _dropped])
+                if _kept:
+                    _reference_hint = dict(_reference_hint)
+                    _reference_hint["candidates"] = _kept
+                    _candidates = _kept
+                else:
+                    G.logger.info("候选全部被阶段门禁过滤，本轮按上下文自由生成")
+                    _reference_hint = None
+                    _candidates = []
+                _candidates_report = dict(_candidates_report or {})
+                _candidates_report["gate"] = {
+                    "kept": [x.get("lines") for x in _kept],
+                    "dropped": [{"lines": d.get("lines"),
+                                 "reasons": d.get("gate_dropped")} for d in _dropped],
+                }
+            except Exception as e:
+                G.logger.warning("候选阶段门禁失败: %s", e)
+
+        # 本轮硬性约束（未见面 / 软拒绝 / 生病）注入 system prompt。
+        _stage_warning = ""
+        try:
+            from ai.reply_guard import stage_warning_for_prompt
+            _stage_warning = stage_warning_for_prompt(_state, _latest_other)
+            if _stage_warning:
+                _sp = f"{_sp}\n{_stage_warning}"
+                G.logger.info("已注入本轮阶段约束（最新对方消息: %s）", _latest_other[:40])
+        except Exception as e:
+            G.logger.debug("生成阶段约束失败: %s", e)
 
         # ===== 恋爱军师技能：仅私聊 + 模式启用时加载 =====
         _skill_core = ""
@@ -165,26 +315,13 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
             except Exception as e:
                 G.logger.warning("恋爱军师技能加载失败: %s", e)
 
-        _mentor_ledger = ""
-        if _skill_active:
-            try:
-                from ai.mentor_topic_ledger import build_hint
-                _mentor_ledger = build_hint(contact_name)
-            except Exception as e:
-                G.logger.warning("话题账本读取失败: %s", e)
-
-        _tracing.record("candidates", {
-            "count": len(_candidates),
-            "items": _candidates,
-            "reference_hint": bool(_reference_hint),
-        })
+        _tracing.record("candidates", _candidates_report)
         _tracing.record("skill", {
             "enabled": _skill_enabled,
             "active": _skill_active,
             "core": _skill_core,
             "reference": _skill_reference,
         })
-        _tracing.record("mentor_ledger", _mentor_ledger)
 
         # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
         # 有候选素材或启用恋爱军师时走文本生成，才能把参考素材带进提示词
@@ -213,7 +350,7 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
             reply = _unified_result.get("reply")
         # ===== 分离模式：纯文本AI生成回复 =====
         else:
-            reply = generate_reply(
+            _reply_kwargs = dict(
                 messages=messages,
                 api_key=_chat_key,
                 model=_chat_model,
@@ -222,6 +359,7 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 contact_name=contact_name,
                 enable_memory=c.get("enable_memory", True),
                 memory_max_context=c.get("memory_max_context", 50),
+                context_max_messages=c.get("context_max_messages", 50),
                 reply_language=c.get("reply_language", "chinese"),
                 product_recommend_enabled=c.get("product_recommend_enabled", False),
                 products=c.get("products", []),
@@ -237,8 +375,50 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                 reference_hint=_reference_hint,
                 skill_core=_skill_core or None,
                 skill_reference=_skill_reference or None,
-                mentor_ledger=_mentor_ledger or None,
             )
+            reply = generate_reply(**_reply_kwargs)
+
+        # ===== 发送前阶段门禁：违反则去掉候选、加硬约束重生成一次 =====
+        try:
+            from ai.reply_guard import check_reply
+            _guard = check_reply(reply, _state, _latest_other, recent_self=_recent_self)
+            _tracing.record("stage_gate", _guard)
+            if not _guard.get("ok"):
+                G.logger.warning("回复触发阶段门禁: %s -> %s",
+                                 _guard.get("reasons"), reply)
+                _retry_reply = None
+                if not _use_unified:
+                    _retry_kwargs = dict(_reply_kwargs)
+                    _retry_kwargs["reference_hint"] = None
+                    _retry_kwargs["system_prompt"] = (
+                        f"{_sp}\n{_stage_warning}" if _stage_warning else _sp
+                    )
+                    _retry_reply = generate_reply(**_retry_kwargs)
+                _retry_guard = (
+                    check_reply(_retry_reply, _state, _latest_other, recent_self=_recent_self)
+                    if _retry_reply else {"ok": False, "reasons": ["empty_retry"]}
+                )
+                _tracing.record("stage_gate_retry", _retry_guard)
+                if _retry_reply and _retry_guard.get("ok"):
+                    reply = _retry_reply
+                    _guard = _retry_guard
+                else:
+                    G.logger.warning("重生成仍触发阶段门禁，放弃发送: %s",
+                                     _retry_guard.get("reasons"))
+                    _tracing.finish("failed", reason="stage_gate_blocked")
+                    return False
+        except Exception as e:
+            G.logger.warning("阶段门禁检查失败（放行）: %s", e)
+
+        # ===== 链路：风格 / 候选采用度 =====
+        try:
+            from ai import reply_quality
+            _quality = reply_quality.analyze_reply(reply, _candidates, messages)
+            _tracing.record("style_check", _quality["style"])
+            _tracing.record("adoption", _quality["adoption"])
+            _tracing.record("chat_rhythm", _quality["chat_rhythm"])
+        except Exception as e:
+            G.logger.warning("回复质量分析失败: %s", e)
     except Exception as e:
         G.logger.error("生成回复失败: %s", e)
         _tracing.finish("failed", reason=f"generate_exception: {e}")
@@ -313,26 +493,21 @@ def _generate_and_send_reply(c: dict, contact_name: str, messages, is_group: boo
                     add_group_message(contact_name, "self", _line,
                         api_key=_chat_key2,
                         model=_chat_model2,
-                        base_url=_chat_url2)
+                        base_url=_chat_url2,
+                        source="bot")
                 else:
                     add_message_with_translation(contact_name, "self", _line,
                         api_key=_chat_key2,
                         model=_chat_model2,
-                        base_url=_chat_url2)
+                        base_url=_chat_url2,
+                        source="bot")
             G.logger.debug("回复内容保存完成")
-        if _skill_active:
-            try:
-                from ai.mentor_topic_ledger import record_reply
-                for _line in _sent_lines:
-                    record_reply(contact_name, _line)
-            except Exception as e:
-                G.logger.warning("话题账本更新失败: %s", e)
+        _schedule_state_update(contact_name, c, is_group=is_group)
         G.rate_limiter.record_reply()
         G.logger.info("自动回复成功: %s", " / ".join(_sent_lines))
         _tracing.record("side_effects", {
             "memory": bool(c.get("enable_memory", True)),
             "mark_replied": bool(_is_web_config(c)),
-            "ledger": bool(_skill_active),
             "rate_limiter": True,
         })
         _tracing.finish("partial" if len(_sent_lines) < len(_lines_to_send) else "sent",
@@ -508,6 +683,18 @@ def process_message():
                 _unread_key = G.current_unread_key or contact_name
                 _other_msgs = [m for m in messages if m.get("role") == "other"]
                 _has_message = bool(result.get("has_message", bool(messages)))
+
+                # 已转人工的联系人：本次进程内不再自动回复，避免反复触发。
+                if contact_name in _AI_HANDOFF_CONTACTS:
+                    G.logger.info("联系人「%s」已转人工，跳过自动回复", contact_name)
+                    if c.get("enable_memory", True) and messages:
+                        _save_messages(c, contact_name, messages, is_group=False)
+                    _cooldown.record_replied(_unread_key)
+                    _tracing.finish("skipped", reason="ai_suspicion_handoff")
+                    _disengage_web(c)
+                    check_mode = False
+                    stay_on_current = False
+                    continue
 
                 # 语音转文字失败/转写不可用：不猜内容，发固定兜底
                 if result.get("voice_unreadable"):
@@ -736,12 +923,11 @@ def process_message():
             # 黑名单检查 + 回复
             if should_auto_reply(contact_name):
                 if c.get("enable_memory", True) and contact_name:
-                    unreplied = find_unreplied_messages(contact_name, messages, is_group=is_group)
-                    if unreplied:
-                        # 网页平台先按“未回复”保存，发送成功后再标记；
-                        # 避免大模型失败/手动停止时消息被误标成已回复
-                        _save_messages(c, contact_name, unreplied, is_group=is_group,
-                                       mark_replied=not _is_web)
+                    # 把整个 OCR 窗口交给 merge：它会用记忆做序列对齐，
+                    # 只追加新消息，并顺带把人工发送的 self 消息入库。
+                    # 只看 unreplied 会丢掉人工消息和对齐锚点。
+                    _save_messages(c, contact_name, messages, is_group=is_group,
+                                   mark_replied=not _is_web)
 
                 # ===== 统一模式（全模态）：截图 + 一次API完成识别+回复 =====
                 if c.get("model_mode") == "unified":
@@ -765,6 +951,14 @@ def process_message():
                         else:
                             G.logger.info("全模态统一调用: contact=%s, is_group=%s, reply长度=%d",
                                            contact_name, is_group, len(reply_text))
+                            try:
+                                from ai import reply_quality
+                                _quality = reply_quality.analyze_reply(reply_text, [], messages)
+                                _tracing.record("style_check", _quality["style"])
+                                _tracing.record("adoption", _quality["adoption"])
+                                _tracing.record("chat_rhythm", _quality["chat_rhythm"])
+                            except Exception as e:
+                                G.logger.warning("回复质量分析失败: %s", e)
                             # 发送回复
                             _vision_key, _vision_model, _vision_url = get_active_model_config(c, "vision")
                             _send_ok = G.rpa_executor.send_message(
@@ -790,10 +984,13 @@ def process_message():
                                     _multi_key_s, _multi_model_s, _multi_url_s = get_active_model_config(c, "chat")
                                     if is_group:
                                         add_group_message(contact_name, "self", reply_text,
-                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s)
+                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s,
+                                            source="bot")
                                     else:
                                         add_message_with_translation(contact_name, "self", reply_text,
-                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s)
+                                            api_key=_multi_key_s, model=_multi_model_s, base_url=_multi_url_s,
+                                            source="bot")
+                                    _schedule_state_update(contact_name, c, is_group=is_group)
                                 _tracing.record("side_effects", {
                                     "memory": bool(c.get("enable_memory", True)),
                                     "rate_limiter": True,

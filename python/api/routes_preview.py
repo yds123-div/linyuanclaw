@@ -302,6 +302,26 @@ def register_preview_routes(app):
             contact_name = body.get("contact_name", "测试联系人")
             is_group = body.get("is_group", False)
 
+            # 可选 history：之前的对话（不含本次 message），用于验证多轮话题节奏
+            history = body.get("history") or []
+            simulated_messages = []
+            if isinstance(history, list):
+                for item in history:
+                    if not isinstance(item, dict):
+                        continue
+                    role = str(item.get("role") or "other").strip().lower()
+                    content = str(item.get("content") or "").strip()
+                    if not content:
+                        continue
+                    simulated_messages.append({
+                        "role": role if role in ("self", "other") else "other",
+                        "content": content,
+                        "sender": contact_name,
+                    })
+            simulated_messages.append({
+                "role": "other", "content": message_text, "sender": contact_name,
+            })
+
             from core import tracing as _tracing
             _tracing.start_turn(contact=contact_name, is_group=is_group,
                                 trigger={"source": "simulate"})
@@ -309,8 +329,8 @@ def register_preview_routes(app):
             _tracing.record("recognition", {
                 "contact": contact_name,
                 "is_group": is_group,
-                "messages": [{"role": "other", "content": message_text,
-                              "sender": contact_name}],
+                "messages": simulated_messages,
+                "history_count": max(0, len(simulated_messages) - 1),
                 "simulated": True,
             })
 
@@ -320,7 +340,7 @@ def register_preview_routes(app):
             # 模拟识别结果
             simulated_result = {
                 "contact_name": contact_name,
-                "messages": [{"role": "other", "content": message_text, "sender": contact_name}],
+                "messages": simulated_messages,
                 "is_group": is_group,
                 "group_member_count": 3 if is_group else 0,
             }
@@ -334,45 +354,63 @@ def register_preview_routes(app):
                 return {"code": -1, "message": f"AI配置错误: {config_error}"}
 
             _chat_key, _chat_model, _chat_url = get_active_model_config(c, "chat")
+
+            # 候选：抓取 → 过滤 → 评分（模拟不发送）
+            from ai.script_lookup import prepare_candidates
+            _v_key, _v_model, _v_url = get_active_model_config(c, "vision")
+            _score_model = (c.get("script_lookup_score_model") or "").strip() or _v_model or _chat_model
+            if _v_model and _score_model == _v_model:
+                _score_key, _score_url = _v_key, _v_url
+            else:
+                _score_key, _score_url = _chat_key, _chat_url
+            candidates_report = prepare_candidates(
+                simulated_result["messages"],
+                is_group=is_group,
+                api_key=_score_key,
+                model=_score_model,
+                base_url=_score_url,
+            )
+            reference_hint = candidates_report.get("reference_hint")
+            selected_candidates = candidates_report.get("selected") or []
+            _tracing.record("candidates", candidates_report)
+
             _skill = {"core": "", "reference": ""}
             try:
                 from ai.skill_loader import build_skill_prompt
                 _skill = build_skill_prompt(simulated_result["messages"], is_group=is_group)
             except Exception as skill_exc:
                 logger.warning("预览加载恋爱军师技能失败: %s", skill_exc)
-            _ledger = ""
-            if _skill.get("core"):
-                try:
-                    from ai.mentor_topic_ledger import build_hint
-                    _ledger = build_hint(contact_name)
-                except Exception as ledger_exc:
-                    logger.warning("预览读取话题账本失败: %s", ledger_exc)
+
             _tracing.record("skill", {
                 "core": _skill.get("core", ""),
                 "reference": _skill.get("reference", ""),
                 "active": bool(_skill.get("core")),
             })
-            _tracing.record("mentor_ledger", _ledger)
             _tracing.record("mode", {"model_mode": "text", "selected": "text"})
             _tracing.set_mode("text")
             reply = generate_reply(
                 messages=simulated_result["messages"],
+                context_messages=simulated_result["messages"],
                 api_key=_chat_key,
                 model=_chat_model,
                 base_url=_chat_url,
                 system_prompt=c.get("system_prompt", ""),
                 contact_name=contact_name,
                 is_group=is_group,
+                reference_hint=reference_hint,
                 skill_core=_skill.get("core") or None,
                 skill_reference=_skill.get("reference") or None,
-                mentor_ledger=_ledger or None,
             )
-            if reply and _skill.get("core"):
-                try:
-                    from ai.mentor_topic_ledger import record_reply
-                    record_reply(contact_name, reply)
-                except Exception as ledger_exc:
-                    logger.warning("预览更新话题账本失败: %s", ledger_exc)
+
+            # 质量分析
+            try:
+                from ai import reply_quality
+                quality = reply_quality.analyze_reply(reply, selected_candidates, simulated_result["messages"])
+                _tracing.record("style_check", quality["style"])
+                _tracing.record("adoption", quality["adoption"])
+                _tracing.record("chat_rhythm", quality["chat_rhythm"])
+            except Exception as quality_exc:
+                logger.warning("预览回复质量分析失败: %s", quality_exc)
 
             _tracing.finish("simulated" if reply else "failed",
                             reason=None if reply else "empty_reply",
@@ -384,6 +422,7 @@ def register_preview_routes(app):
                     "contact_name": contact_name,
                     "message": message_text,
                     "is_group": is_group,
+                    "history_count": max(0, len(simulated_messages) - 1),
                 },
                 "ai_reply": reply,
                 "message": "模拟完成（未真正发送）",

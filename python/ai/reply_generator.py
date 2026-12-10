@@ -28,8 +28,18 @@ logger = logging.getLogger("reply_generator")
 DEFAULT_SYSTEM_PROMPT = "你是一个友好的 AI 助手，请用自然、简洁的中文回复。"
 DEFAULT_CHAT_BASE_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
-from ai.chat_memory import build_context_for_reply, build_identity_prompt, build_self_identity_prompt
+from ai.chat_memory import (
+    build_identity_prompt,
+    build_self_identity_prompt,
+    format_transcript,
+)
 from ai.chat_modes import get_mode_system_prompt_addon, build_mode_context
+from ai.context_builder import (
+    build_reply_context,
+    rhythm_from_code_enabled,
+    unified_history_boundary_enabled,
+)
+from ai.rhythm import analyze_rhythm, build_rhythm_directive
 
 from ai.token_stats_storage import get_current_stats, add_tokens as _add_chat_tokens
 
@@ -209,14 +219,15 @@ def generate_reply(
     reference_hint: Optional[Dict] = None,
     skill_core: Optional[str] = None,
     skill_reference: Optional[str] = None,
-    mentor_ledger: Optional[str] = None,
+    context_messages: Optional[List[Dict[str, str]]] = None,
+    context_max_messages: int = 50,
 ) -> Optional[str]:
-    if not api_key or not messages:
+    if not api_key or (not messages and not context_messages):
         return None
 
     prompt_lines = []
     group_members = set()
-    for msg in messages[-20:]:
+    for msg in (messages or [])[-20:]:
         role_val = msg.get("role", "other")
         content = str(msg.get("content", "")).strip()
         if not content:
@@ -231,12 +242,48 @@ def generate_reply(
             else:
                 prompt_lines.append(f"对方: {content}")
 
-    if not prompt_lines:
+    # ===== 权威上下文 =====
+    # 优先使用调用方传入的 context_messages（预览/模拟）；否则从记忆读取。
+    # OCR 的原始窗口顺序不直接进入 prompt，避免“最新消息被排到最前面”。
+    # 统一由 ai.context_builder 构造，两条生成路径共用同一套预算/截断逻辑。
+    _ctx = None
+    canonical_messages = None
+    transcript = ""
+    latest_other = ""
+    if context_messages is not None or (enable_memory and contact_name):
+        try:
+            _ctx = build_reply_context(
+                contact_name,
+                is_group=is_group,
+                max_messages=max(1, int(context_max_messages or memory_max_context or 50)),
+                messages=context_messages,
+            )
+            canonical_messages = _ctx["messages"]
+            transcript = _ctx["transcript"]
+            latest_other = _ctx["latest_other"]
+        except Exception as _ctx_exc:
+            logger.warning("读取联系人上下文失败，回退到当前识别结果: %s", _ctx_exc)
+            canonical_messages = context_messages
+            transcript = format_transcript(
+                canonical_messages or [], is_group=is_group).strip()
+            for _m in reversed(canonical_messages or []):
+                if str(_m.get("role", "other")) != "self":
+                    _c = str(_m.get("content", "")).strip()
+                    if _c:
+                        latest_other = _c
+                        break
+
+    if not transcript and not prompt_lines:
         return None
 
-    memory_context = ""
-    if enable_memory and contact_name:
-        memory_context = build_context_for_reply(contact_name, max_context=memory_max_context, is_group=is_group).strip()
+    # P1：结构化事实账本 + 滚动摘要（模块不存在时为空）
+    state_context = ""
+    if contact_name:
+        try:
+            from ai.contact_state import build_state_prompt
+            state_context = build_state_prompt(contact_name).strip()
+        except Exception as _state_exc:
+            logger.debug("加载联系人状态账本失败: %s", _state_exc)
 
     # 身份信息注入（作为 system message，权重高于普通对话）
     identity_context = ""
@@ -313,10 +360,45 @@ def generate_reply(
     # 模式上下文（产品信息、参考资料等）
     if mode_context:
         user_parts.append(mode_context)
-    if memory_context:
-        user_parts.append("以下是该联系人的历史对话摘要（供参考）：\n" + memory_context)
+    # 长期记忆（结构化事实账本 + 滚动摘要）
+    if state_context:
+        user_parts.append(state_context)
+    # 唯一对话来源：按时间排序的权威记录。不要再单独塞一份“当前窗口”。
+    if transcript:
+        user_parts.append(
+            "以下是最近的完整对话记录（按时间顺序，越靠后越新）。"
+            "请只针对最后一条对方消息回复；不要回应已经回复过的旧消息，也不要重复自己说过的话：\n"
+            + transcript
+        )
+        if latest_other:
+            user_parts.append(f"【必须回应的最新一条对方消息】{latest_other}")
+    else:
+        user_parts.append(
+            "以下是当前可见对话，请继续这个对话，生成一句自然回复：\n\n"
+            + "\n".join(prompt_lines)
+        )
+        if latest_other:
+            user_parts.append(f"【必须回应的最新一条对方消息】{latest_other}")
 
-    user_parts.append("以下是当前聊天窗口可见内容，请继续这个对话，生成一句自然回复：\n\n" + "\n".join(prompt_lines))
+    # 话题/聊天节奏：默认由模型看记录判断；开启后改为代码统计 + 确定指令。
+    if rhythm_from_code_enabled():
+        user_parts.append(build_rhythm_directive(
+            analyze_rhythm(canonical_messages or [])))
+    else:
+        user_parts.append(
+            "【话题节奏】先看上面的聊天记录，判断同一件具体话题是否已经连续说了 3 条"
+            "（以你自己的回复为准）；如果已经 3 条，本轮必须换话题，不要再提这个话题。"
+            "换话题必须从她最后一句的关键词、你们刚聊过的事或当前场景里找，"
+            "必须有桥，不要凭空跳；一次只换一个。"
+        )
+        user_parts.append(
+            "【聊天节奏】先看上面的聊天记录：不要连续追问；如果你最近已经连续问了 3 条，"
+            "本轮必须用陈述句，一条消息最多一个问号。"
+            "如果最近 2 条以上都在聊她的事，下一条切到聊我这边"
+            "（你自己的具体小事/状态/看法），再下一条聊我们（共同点/一起做的事/计划）；"
+            "按 她→我→我们 轮换，每类 1–2 条。没有共同上下文时不要硬聊“我们”。"
+            "换方向要有桥，从她最后一句或你们刚聊过的事里接，一次只换一个。"
+        )
 
     # 语言指令追加到 user message 末尾（权重最高，离 AI 生成最近）
     _lang_user_suffix = _get_language_user_suffix(reply_language, _auto_detected_lang)
@@ -360,7 +442,7 @@ def generate_reply(
     if _kb_text:
         user_parts.append(_kb_text)
 
-    # 话术候选：只作可选素材，用不用由技能/生成模型判断
+    # 话术候选：优先参考；与上下文/阶段冲突时可以不用
     if reference_hint:
         _hint_candidates = reference_hint.get("candidates")
         if not _hint_candidates:
@@ -368,25 +450,27 @@ def generate_reply(
                 "query": reference_hint.get("query", ""),
                 "lines": reference_hint.get("lines") or [],
             }]
-        _hint_lines = ["【话术候选素材】下面是候选话术，只是可选参考，不要求采用："]
+        _hint_lines = [
+            "【话术候选素材（优先参考，不是必须）】",
+            "下面是按贴合度排序的候选。优先参考其中一条作为骨架，结合她最后一句和当前上下文改写成你的话：",
+            "- 候选与当前上下文、关系阶段或对方情绪冲突时，可以不采用，按上下文自由生成；",
+            "- 不要照抄，不要整段搬运；",
+            "- 保留候选的说话方式/结构，内容换成当前对话里的具体话题和细节；",
+            "- 只输出最终一句话，不要输出候选编号、评分或解释。",
+            "候选：",
+        ]
         for _i, _cand in enumerate(_hint_candidates, 1):
             _hint_lines.append(f"[{_i}] 对方说：{_cand.get('query', '')}")
             _hint_lines.extend(f"    - {line}" for line in (_cand.get("lines") or []))
         _hint_lines.append(
-            "要求：结合当前对话，只生成一句口语化回复，最多 20 个字；"
-            "候选与当前语境不符就直接忽略，不要硬套，不要照抄；"
-            "不要使用“小仙女”“神”“月老”“命中注定”等词；"
-            "不要总结、不要讲道理、不要礼貌收尾；可以问一个具体的小问题，但不要连续追问或查户口。"
+            "回复仍要短、口语、像随手打字；可以问一个具体的小问题，但不要连续追问或查户口；"
+            "不要使用“小仙女”“神”“月老”“命中注定”等词；不要总结、不要讲道理、不要礼貌收尾。"
         )
         user_parts.append("\n".join(_hint_lines))
 
     # 恋爱军师参考资料（旧接口保留；当前由内核负责评分，reference 为空）
     if skill_reference:
         user_parts.append(skill_reference)
-
-    # 本轮话题账本：上一类、连续条数、当前话题与连续条数
-    if mentor_ledger:
-        user_parts.append(mentor_ledger)
 
     if _negative_context(messages):
         user_parts.append(
@@ -431,7 +515,6 @@ def generate_reply(
             "skill_core": bool(skill_core),
             "skill_reference": bool(skill_reference),
             "candidates": bool(reference_hint),
-            "mentor_ledger": bool(mentor_ledger),
             "negative_context": _negative_context(messages),
         },
     })
@@ -692,12 +775,23 @@ def generate_unified_reply(
     img_b64 = base64.b64encode(buf.tobytes()).decode('utf-8')
 
     # 构建上下文（记忆、身份、模式等）
-    from ai.chat_memory import build_context_for_reply, build_identity_prompt, build_self_identity_prompt
+    from ai.chat_memory import build_identity_prompt, build_self_identity_prompt
     from ai.chat_modes import get_mode_system_prompt_addon
 
+    _ctx = None
     memory_context = ""
     if enable_memory and contact_name:
-        memory_context = build_context_for_reply(contact_name, max_context=memory_max_context, is_group=is_group).strip()
+        _ctx = build_reply_context(
+            contact_name, is_group=is_group, max_messages=memory_max_context)
+        memory_context = (_ctx.get("context_text") or "").strip()
+
+    state_context = ""
+    if contact_name:
+        try:
+            from ai.contact_state import build_state_prompt
+            state_context = build_state_prompt(contact_name).strip()
+        except Exception as _state_exc:
+            logger.debug("加载联系人状态账本失败: %s", _state_exc)
 
     identity_context = ""
     if contact_name:
@@ -725,8 +819,20 @@ def generate_unified_reply(
 
     # 构建 user message（图片 + 指令）
     user_text_parts = [_UNIFIED_VISION_PROMPT]
+    if state_context:
+        user_text_parts.append(state_context)
     if memory_context:
-        user_text_parts.append("以下是该联系人的历史对话摘要（供参考）：\n" + memory_context)
+        user_text_parts.append(
+            "以下是该联系人的历史对话摘要（按时间顺序；截图只用于识别最新消息，"
+            "历史顺序以上面的记忆为准）：\n" + memory_context
+        )
+    if (_ctx and unified_history_boundary_enabled()
+            and _ctx.get("covers_until_ts")):
+        user_text_parts.append(
+            f"【历史与截图分界】历史记录已覆盖到 {_ctx['covers_until_ts']}。"
+            "截图中早于该时间的消息已经在历史里，是重复内容，不要重新回应；"
+            "只回复该时间之后的新消息。"
+        )
 
     # 语言指令
     if reply_language == "english":
@@ -754,6 +860,25 @@ def generate_unified_reply(
     if _kb_text:
         user_text_parts.append(_kb_text)
 
+    # 话题/聊天节奏：默认由模型看截图判断；开启后改为代码统计 + 确定指令。
+    if rhythm_from_code_enabled():
+        user_text_parts.append(build_rhythm_directive(
+            analyze_rhythm(_ctx["messages"] if _ctx else (messages or []))))
+    else:
+        user_text_parts.append(
+            "【话题节奏】先看截图里的聊天记录，判断同一件具体话题是否已经连续说了 3 条"
+            "（以你自己的回复为准）；如果已经 3 条，本轮必须换话题，不要再提这个话题。"
+            "换话题必须从她最后一句的关键词、你们刚聊过的事或当前场景里找，"
+            "必须有桥，不要凭空跳；一次只换一个。"
+        )
+        user_text_parts.append(
+            "【聊天节奏】先看截图里的聊天记录：不要连续追问；如果你最近已经连续问了 3 条，"
+            "本轮必须用陈述句，一条消息最多一个问号。"
+            "如果最近 2 条以上都在聊她的事，下一条切到聊我这边"
+            "（你自己的具体小事/状态/看法），再下一条聊我们（共同点/一起做的事/计划）；"
+            "按 她→我→我们 轮换，每类 1–2 条。没有共同上下文时不要硬聊“我们”。"
+            "换方向要有桥，从她最后一句或你们刚聊过的事里接，一次只换一个。"
+        )
     user_content = [
         {"type": "text", "text": "\n\n".join(user_text_parts)},
         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{img_b64}"}},

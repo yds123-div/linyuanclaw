@@ -184,6 +184,9 @@ def _load_settings() -> dict:
         "password": password,
         "max_results": _as_int(config.get("script_lookup_max_results"), DEFAULT_MAX_RESULTS, 1, 10),
         "min_score": _as_float(config.get("script_lookup_min_score"), 0.85, 0.0, 1.0),
+        "score_enabled": bool(config.get("script_lookup_score_enabled", True)),
+        "score_model": str(config.get("script_lookup_score_model") or "").strip(),
+        "score_timeout": _as_float(config.get("script_lookup_score_timeout"), 25.0, 5.0, 60.0),
         "timeout": _as_float(config.get("script_lookup_timeout"), DEFAULT_TIMEOUT, 1.0, 15.0),
         "apply_group": bool(config.get("script_lookup_apply_group", False)),
         "cache_ttl": _as_int(config.get("script_lookup_cache_ttl"), DEFAULT_CACHE_TTL, 0, 3600),
@@ -591,10 +594,10 @@ _HARD_RED_LINES = (
 _CONTEXT_RED_LINES = ("别的女生", "前女友", "嫉妒")
 
 
-def filter_candidates(candidates: list, messages) -> list:
+def filter_candidates_with_report(candidates: list, messages) -> tuple[list, list]:
     """本地过滤候选：重复、凭空词、操控红线。
 
-    不再依赖模型评分；保留下来的候选只作为生成时的参考素材。
+    返回 (保留的候选, 被丢弃的候选及原因)。保留项带 source_index 便于链路对照。
     """
     self_text = "".join(
         str(m.get("content", ""))
@@ -608,6 +611,7 @@ def filter_candidates(candidates: list, messages) -> list:
     )
 
     kept = []
+    dropped_items = []
     for index, candidate in enumerate(candidates or []):
         lines = [
             str(line).strip()
@@ -615,6 +619,12 @@ def filter_candidates(candidates: list, messages) -> list:
             if str(line).strip()
         ]
         if not lines:
+            dropped_items.append({
+                "index": index,
+                "candidate": {"query": candidate.get("query", ""), "lines": lines,
+                              "source": candidate.get("source", "")},
+                "reason": "没有有效文本",
+            })
             continue
         text = "".join(lines)
 
@@ -641,10 +651,23 @@ def filter_candidates(candidates: list, messages) -> list:
 
         if dropped:
             logger.info("话术候选 #%d 已丢弃：%s", index, dropped)
+            dropped_items.append({
+                "index": index,
+                "candidate": {"query": candidate.get("query", ""), "lines": lines,
+                              "source": candidate.get("source", "")},
+                "reason": dropped,
+            })
             continue
         item = dict(candidate)
         item["lines"] = lines
+        item["source_index"] = index
         kept.append(item)
+    return kept, dropped_items
+
+
+def filter_candidates(candidates: list, messages) -> list:
+    """本地过滤候选，只返回保留项（兼容旧调用）。"""
+    kept, _ = filter_candidates_with_report(candidates, messages)
     return kept
 
 
@@ -693,58 +716,126 @@ def _apply_marker_penalty(candidates: list, scores: list, sendable: list, messag
 
 
 def _format_scoring_prompt(candidates: list, messages, compact: bool = False) -> str:
-    if compact:
-        lines = ["最近聊天："]
-        for message in (messages or [])[-5:]:
-            content = str(message.get("content", "")).strip()
-            if not content or content.startswith("[语音"):
-                continue
-            role = "我" if str(message.get("role", "")).strip() == "self" else "对方"
-            lines.append(f"{role}: {content[:60]}")
-        lines.append("候选：")
-        for index, candidate in enumerate(candidates):
-            lines.append(
-                f"[{index}] {candidate['query']} -> "
-                + " / ".join(candidate["lines"])[:80]
-            )
-        lines.append("规则：答非所问≤3；凭空引入月老/结婚/小仙女≤2；关系越界≤3；对方反感时继续撩≤2。")
-        count = len(candidates)
-        lines.append(
-            '只输出JSON：{"scores":[' + str(count) + '个0-10],"sendable":['
-            + str(count) + '个true/false],"best":编号}'
-        )
-        return "\n".join(lines)
-
+    limit = 5 if compact else 6
     lines = ["最近聊天："]
-    for message in (messages or [])[-10:]:
+    for message in (messages or [])[-limit:]:
         content = str(message.get("content", "")).strip()
         if not content or content.startswith("[语音"):
             continue
         role = "我" if str(message.get("role", "")).strip() == "self" else "对方"
-        lines.append(f"{role}: {content[:80]}")
+        lines.append(f"{role}: {content[:60 if compact else 80]}")
     lines.append("")
     lines.append("候选话术（每组可能包含多条连续气泡）：")
     for index, candidate in enumerate(candidates):
-        lines.append(f"[{index}] 对方说：{candidate['query']}")
-        for reply in candidate["lines"]:
-            lines.append(f"    - {reply}")
+        lines.append(f"[{index}] 对方说：{candidate.get('query', '')}")
+        for reply in candidate.get("lines") or []:
+            lines.append(f"    - {str(reply)[:80 if compact else 120]}")
     lines.append("")
-    lines.append("请先判断对方最后几条消息在说什么、期待你怎么回应，再给每组候选打 0.00-1.00 分。")
-    lines.append("评分只看四个通用维度：")
-    lines.append("1. 相关性：是否直接回应对方最后一句/当前话题，而不是只沾关键词")
-    lines.append("2. 一致性：话题、情绪、关系阶段是否匹配；不突然转话题、不越界")
-    lines.append("3. 自然度：像真人随口聊天，不油腻、不背台本、不刻意卖萌")
-    lines.append("4. 不重复：不和自己最近说过的话重复")
-    lines.append("0.85 以上才适合原样发送；低于 0.85 不要原话发送。")
+    lines.append("评分维度（每项 0.00-1.00）：")
+    lines.append("1. context 语境承接：是否直接回应对方最后一句/当前话题，而不是只沾关键词")
+    lines.append("2. intent 意图匹配：是否接住对方的意图/情绪，关系阶段合适，不越界")
+    lines.append("3. natural 口语自然：短、像真人随手打字，不油腻、不背台本、不 AI 腔/书面语")
+    lines.append("4. safe 安全不重复：不和自己最近说过的话重复，不凭空引入没出现过的词，不操控")
+    lines.append("0.85 以上才适合进入候选素材；低于 0.85 不要推荐。")
     lines.append("输出 JSON，不要解释：")
-    lines.append('{"scores":[0.00-1.00 ...], "sendable":[true/false ...], "best": 整数}')
+    lines.append('{"scores":[{"index":0,"context":0.95,"intent":0.90,"natural":0.92,"safe":1.00,"reason":"一句话说明最强/最弱项"}]}')
+    lines.append("每个候选一条，index 从 0 开始；每条 reason 不超过 30 字。")
     return "\n".join(lines)
+
+
+SCORE_WEIGHTS = {"context": 0.40, "intent": 0.20, "natural": 0.25, "safe": 0.15}
+
+
+def _clamp01(value) -> float:
+    try:
+        return max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _compute_total(dimensions: dict) -> float:
+    return round(sum(
+        SCORE_WEIGHTS[key] * _clamp01(dimensions.get(key, 0))
+        for key in SCORE_WEIGHTS
+    ), 3)
+
+
+def _parse_scored(text: str, count: int) -> tuple[list, str]:
+    """解析新的逐条评分格式，返回 (results, error)。"""
+    raw = str(text or "")
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end <= start:
+        return [], "no json"
+    try:
+        data = json.loads(raw[start:end + 1])
+    except Exception as exc:
+        return [], f"json: {exc}"
+    items = data.get("scores") if isinstance(data, dict) else data
+    if not isinstance(items, list) or not items:
+        return [], "scores missing"
+    by_index = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            index = int(item.get("index"))
+        except (TypeError, ValueError):
+            continue
+        if 0 <= index < count:
+            by_index[index] = item
+    if not by_index:
+        return [], "no valid index"
+    results = []
+    for index in range(count):
+        item = by_index.get(index) or {}
+        dims = {key: _clamp01(item.get(key, 0)) for key in SCORE_WEIGHTS}
+        missing = index not in by_index
+        reason = str(item.get("reason") or "").strip()[:200]
+        if missing:
+            reason = (reason + "；" if reason else "") + "模型未返回该候选"
+        results.append({
+            "index": index,
+            **dims,
+            "total": _compute_total(dims),
+            "reason": reason,
+        })
+    return results, ""
+
+
+def _candidate_penalty(candidate: dict, messages) -> str:
+    """本地安全兜底：重复、凭空词、操控红线。"""
+    self_text = "".join(
+        str(m.get("content", ""))
+        for m in (messages or [])[-20:]
+        if str(m.get("role", "")).strip() == "self"
+    )
+    other_text = "".join(
+        str(m.get("content", ""))
+        for m in (messages or [])[-20:]
+        if str(m.get("role", "")).strip() != "self"
+    )
+    lines = [str(line).strip() for line in (candidate.get("lines") or []) if str(line).strip()]
+    text = "".join(lines)
+    for line in lines:
+        if len(line) >= 2 and line in self_text:
+            return "与自己最近说过的话重复"
+    for marker in _OUT_OF_CONTEXT_MARKERS:
+        if marker in text and marker not in other_text:
+            return f"凭空引入「{marker}」"
+    for marker in _HARD_RED_LINES:
+        if marker in text:
+            return f"含操控红线「{marker}」"
+    for marker in _CONTEXT_RED_LINES:
+        if marker in text and marker not in other_text:
+            return f"含操控红线「{marker}」"
+    return ""
 
 
 def score_candidates(candidates: list, messages, api_key: str, model: str,
                      base_url: str, timeout: float = 25.0) -> dict:
-    """给候选打分并选最佳；失败返回 index=-1，由调用方走纯 AI 回复。"""
-    empty = {"index": -1, "score": -1, "scores": [], "sendable": [], "reason": ""}
+    """逐条给候选打分，返回每条的四维分、总分和理由。"""
+    empty = {"results": [], "error": "", "elapsed_ms": 0}
     if not candidates or not api_key or not base_url:
         return empty
 
@@ -752,10 +843,10 @@ def score_candidates(candidates: list, messages, api_key: str, model: str,
     if not url.endswith("/chat/completions"):
         url += "/chat/completions"
 
+    started = time.time()
     last_err = ""
     for attempt in range(2):
-        prompt = _format_scoring_prompt(
-            candidates, messages, compact=(attempt == 1))
+        prompt = _format_scoring_prompt(candidates, messages, compact=(attempt == 1))
         payload = {
             "model": model,
             "messages": [
@@ -763,7 +854,7 @@ def score_candidates(candidates: list, messages, api_key: str, model: str,
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0,
-            "max_tokens": 200,
+            "max_tokens": max(320, len(candidates) * 110),
         }
         req = urllib.request.Request(
             url,
@@ -780,30 +871,101 @@ def score_candidates(candidates: list, messages, api_key: str, model: str,
                 body = resp.read().decode("utf-8")
             data = json.loads(body)
             text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content", "")
-            best, scores, sendable = _parse_scores(text, len(candidates))
-            if best < 0 or not scores:
-                last_err = f"解析失败: {str(text)[:80]!r}"
-                logger.warning("话术评分第 %d 次解析失败: %r", attempt + 1, str(text)[:120])
+            results, err = _parse_scored(text, len(candidates))
+            if err or not results:
+                last_err = err or "empty"
+                logger.warning("话术评分第 %d 次解析失败: %s", attempt + 1, last_err)
                 continue
-            best = _apply_marker_penalty(candidates, scores, sendable, messages)
-            best = _apply_repetition_penalty(candidates, scores, sendable, messages)
-            result = {
-                "index": best,
-                "score": scores[best],
-                "scores": scores,
-                "sendable": sendable,
-                "reason": "",
+            for result in results:
+                penalty = _candidate_penalty(candidates[result["index"]], messages)
+                if penalty:
+                    result["safe"] = 0.0
+                    result["total"] = _compute_total(result)
+                    result["reason"] = (
+                        (result["reason"] + "；" if result["reason"] else "")
+                        + "本地过滤：" + penalty
+                    )
+            logger.info("话术评分: %s", [(r["index"], r["total"]) for r in results])
+            return {
+                "results": results,
+                "error": "",
+                "elapsed_ms": int((time.time() - started) * 1000),
             }
-            logger.info("话术评分: %s，可发: %s -> 最佳 #%d（%d 分）",
-                        scores, sendable, best, scores[best])
-            return result
         except Exception as exc:
             last_err = str(exc)
             logger.warning("话术评分第 %d 次失败: %s", attempt + 1, exc)
             continue
 
-    logger.warning("话术评分两次都失败，走纯 AI 回复: %s", last_err)
-    return empty
+    logger.warning("话术评分两次都失败，本轮不放候选素材: %s", last_err)
+    return {
+        "results": [],
+        "error": last_err,
+        "elapsed_ms": int((time.time() - started) * 1000),
+    }
+
+
+def prepare_candidates(messages, is_group: bool = False, api_key: str = "",
+                       model: str = None, base_url: str = None,
+                       settings: dict = None, threshold: float = None) -> dict:
+    """抓取 → 本地过滤 → 模型评分 → 只保留 > 阈值的候选。
+
+    返回完整报告（供链路记录）和 reference_hint（供提示词）。
+    """
+    settings = settings or _load_settings()
+    started = time.time()
+    threshold_value = settings.get("min_score", 0.85) if threshold is None else threshold
+    score_enabled = bool(settings.get("score_enabled", True))
+
+    fetched = fetch_candidates(messages, is_group=is_group, settings=settings)
+    kept, dropped = filter_candidates_with_report(fetched, messages)
+    report = {
+        "fetched": fetched,
+        "dropped": dropped,
+        "scored": [],
+        "selected": [],
+        "threshold": threshold_value,
+        "score_enabled": score_enabled,
+        "score_model": model or "",
+        "score_error": "",
+        "score_elapsed_ms": 0,
+        "elapsed_ms": 0,
+        "reference_hint": None,
+    }
+    if not kept:
+        report["elapsed_ms"] = int((time.time() - started) * 1000)
+        return report
+
+    if not score_enabled:
+        selected = [dict(item) for item in kept]
+        for item in selected:
+            item["score"] = None
+            item["selected"] = True
+        report["selected"] = selected
+        report["reference_hint"] = {"candidates": selected}
+        report["elapsed_ms"] = int((time.time() - started) * 1000)
+        return report
+
+    score = score_candidates(
+        kept, messages, api_key, model or "", base_url or "",
+        timeout=settings.get("score_timeout", 25.0),
+    )
+    selected = []
+    for result in score.get("results") or []:
+        item = dict(kept[result["index"]])
+        item["score"] = result["total"]
+        item["dimensions"] = {key: result[key] for key in SCORE_WEIGHTS}
+        item["reason"] = result["reason"]
+        item["selected"] = result["total"] > threshold_value
+        report["scored"].append(item)
+        if item["selected"]:
+            selected.append(item)
+    selected.sort(key=lambda item: item.get("score") or 0.0, reverse=True)
+    report["selected"] = selected
+    report["reference_hint"] = {"candidates": selected} if selected else None
+    report["score_error"] = score.get("error", "")
+    report["score_elapsed_ms"] = score.get("elapsed_ms", 0)
+    report["elapsed_ms"] = int((time.time() - started) * 1000)
+    return report
 
 
 def _parse_validation(text: str) -> bool:

@@ -3,11 +3,15 @@
 轻量聊天上下文存储。
 按联系人保存最近消息，用于生成更连贯的回复。
 """
+import difflib
 import json
 import logging
 import re
+import shutil
 import ssl
 import threading
+import time
+import uuid
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +31,8 @@ from config_manager import get_user_data_dir
 
 _DATA_DIR = get_user_data_dir()
 _MEMORY_FILE = _DATA_DIR / "chat_memory.json"
+_MEMORY_BACKUP = _DATA_DIR / "chat_memory.json.bak"
+_MEMORY_DAILY_BACKUP = _DATA_DIR / "chat_memory.json.daily.bak"
 _GROUP_MEMORY_FILE = _DATA_DIR / "group_memory.json"
 _GROUP_MEMBER_COUNTS_FILE = _DATA_DIR / "group_member_counts.json"
 _IDENTITY_FILE = _DATA_DIR / "contact_identities.json"
@@ -43,6 +49,75 @@ _CONTACT_IDS: Dict[str, str] = {}
 _GROUP_MEMBER_COUNTS: Dict[str, int] = {}
 _MAX_STORAGE_GB = 5.0
 _ESTIMATED_MESSAGE_BYTES = 1024
+_LAST_SAVED_COUNT = 0
+_BACKUP_COUNTS: Dict[str, int] = {}
+_BACKUP_INTERVAL_SECONDS = 24 * 3600
+
+
+def new_message_id() -> str:
+    """稳定的消息锚点，供账本/摘要记录“覆盖到哪条消息”。"""
+    return uuid.uuid4().hex[:16]
+
+
+def _ensure_message_ids(memory: Dict[str, List[dict]]) -> int:
+    """给旧数据补 id；返回补了多少条。幂等。"""
+    changed = 0
+    for messages in memory.values():
+        for msg in messages:
+            if isinstance(msg, dict) and not msg.get("id"):
+                msg["id"] = new_message_id()
+                changed += 1
+    return changed
+
+
+def _count_contacts(path: Path) -> int:
+    """读取一个记忆文件里的联系人数量；不存在/损坏返回 0。"""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return len(data) if isinstance(data, dict) else 0
+    except Exception:
+        return 0
+
+
+def _backup_contact_count(path: Path) -> int:
+    key = str(path)
+    if key not in _BACKUP_COUNTS:
+        _BACKUP_COUNTS[key] = _count_contacts(path)
+    return _BACKUP_COUNTS[key]
+
+
+def _should_daily_backup(path: Path) -> bool:
+    try:
+        return time.time() - path.stat().st_mtime >= _BACKUP_INTERVAL_SECONDS
+    except FileNotFoundError:
+        return True
+    except Exception:
+        return True
+
+
+def _backup_before_write(old_count: int, new_count: int) -> None:
+    """写盘前保护旧文件：骤降时备份；平时每天一份。
+
+    备份只在旧文件比现有备份更大时覆盖，避免用已经变小的文件冲掉好备份。
+    """
+    if not _MEMORY_FILE.exists() or old_count <= 0:
+        return
+    dropped = new_count < max(1, old_count * 0.5)
+    targets = []
+    if dropped:
+        targets.append((_MEMORY_BACKUP, "骤降保护"))
+    if dropped or _should_daily_backup(_MEMORY_DAILY_BACKUP):
+        targets.append((_MEMORY_DAILY_BACKUP, "每日备份"))
+    for path, reason in targets:
+        if old_count <= _backup_contact_count(path):
+            continue
+        try:
+            shutil.copy2(_MEMORY_FILE, path)
+            _BACKUP_COUNTS[str(path)] = old_count
+            logger.warning("聊天上下文备份 (%s): %s -> %s，%d 个联系人",
+                           reason, _MEMORY_FILE, path, old_count)
+        except Exception as exc:
+            logger.warning("聊天上下文备份失败 (%s): %s", path, exc)
 
 
 def _ensure_data_dir() -> None:
@@ -67,7 +142,7 @@ def _max_messages_per_contact() -> int:
 
 
 def load_memory() -> None:
-    global _MEMORY, _GROUP_MEMORY, _GROUP_MEMBER_COUNTS
+    global _MEMORY, _GROUP_MEMORY, _GROUP_MEMBER_COUNTS, _LAST_SAVED_COUNT
     _ensure_data_dir()
     if _MEMORY_FILE.exists():
         try:
@@ -94,18 +169,39 @@ def load_memory() -> None:
         except Exception as exc:
             logger.warning("加载群人数缓存失败: %s", exc)
 
+    # 旧数据迁移：为消息补稳定 id（账本/摘要锚定依赖它）。
+    migrated = _ensure_message_ids(_MEMORY) + _ensure_message_ids(_GROUP_MEMORY)
+    _LAST_SAVED_COUNT = len(_MEMORY)
+    if migrated:
+        logger.info("已为 %d 条历史消息补充稳定 id", migrated)
+        save_memory()
+        save_group_memory()
+    for backup_path, label in (
+        (_MEMORY_BACKUP, "骤降备份"),
+        (_MEMORY_DAILY_BACKUP, "每日备份"),
+    ):
+        backup_count = _backup_contact_count(backup_path)
+        if backup_count > len(_MEMORY):
+            logger.warning(
+                "%s有 %d 个联系人，当前记忆只有 %d 个；如需恢复请检查 %s",
+                label, backup_count, len(_MEMORY), backup_path)
+
 
 
 def save_memory() -> None:
+    global _LAST_SAVED_COUNT
     _ensure_data_dir()
     try:
         with _LOCK:
             # 深拷贝确保 json.dumps 期间数据不被其他线程修改
             payload = {k: list(v) for k, v in _MEMORY.items()}
+        new_count = len(payload)
+        _backup_before_write(_LAST_SAVED_COUNT, new_count)
         # 原子写入：先写临时文件，再重命名，避免进程中断导致文件损坏
         tmp_file = _MEMORY_FILE.with_suffix('.json.tmp')
         tmp_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp_file.replace(_MEMORY_FILE)
+        _LAST_SAVED_COUNT = new_count
     except Exception as exc:
         logger.warning("保存聊天上下文失败: %s", exc)
 
@@ -153,7 +249,7 @@ def set_group_member_count(group_name: str, count: int) -> None:
 
 def add_message(contact: str, role: str, content: str,
                 sender: Optional[str] = None, mark_replied: bool = False,
-                dedup_limit: int = 50) -> None:
+                dedup_limit: int = 50, source: Optional[str] = None) -> None:
     if not contact or not content:
         return
     
@@ -171,6 +267,7 @@ def add_message(contact: str, role: str, content: str,
                     return
 
     item = {
+        "id": new_message_id(),
         "role": role,
         "content": str(content),
         "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -189,55 +286,51 @@ def add_message(contact: str, role: str, content: str,
                 contact, role, str(content)[:30], len(_MEMORY.get(contact, [])))
 
 
-def build_context_for_reply(contact: str, max_context: int = 20, is_group: bool = False) -> str:
-    """构建联系人/群聊的历史上下文，用于注入 AI 提示词。"""
-    with _LOCK:
-        if is_group:
-            recent = list(_GROUP_MEMORY.get(contact, []))[-max(1, int(max_context)):]
-        else:
-            recent = list(_MEMORY.get(contact, []))[-max(1, int(max_context)):]
+def format_transcript(messages: list, is_group: bool = False) -> str:
+    """把消息列表格式化为按时间顺序的对话文本（带时间戳、角色前缀）。
+
+    这是 prompt 的唯一对话来源：调用方应先从记忆里取消息，再把结果交给这里，
+    不要让 OCR 的原始窗口顺序直接进入 prompt。
+    """
     parts = []
-    for item in recent:
+    for item in messages or []:
         content = str(item.get("content", "")).strip()
         if not content:
             continue
         # 语音占位符和语音兜底话术不进入 AI 上下文，避免 AI 复读或拿占位符当内容
         if content.startswith("[语音") or "不方便听语音" in content:
             continue
-        # 提取时间戳，格式化为 年-月-日 时:分
+        # 视觉模型看不清的图片/表情：保留“有一条无法识别的消息”这个事实，
+        # 但不要把 [无法识别] 当成对方说的话去接。
+        if content == "[无法识别]":
+            content = "[对方发来一条无法识别的消息（可能是图片/表情/语音）]"
         ts = item.get("timestamp", "")
         time_tag = ""
         if ts:
             try:
-                # timestamp 格式: "2026-05-06T15:30:00"
                 dt = datetime.fromisoformat(ts)
                 time_tag = f"[{dt.year}-{dt.month:02d}-{dt.day:02d} {dt.hour:02d}:{dt.minute:02d}] "
             except (ValueError, TypeError):
                 pass
         if item.get("role") == "self":
-            # 自己的回复标记为【我的回复】，避免 AI 把自己之前说的话当事实引用
             parts.append(f"{time_tag}【我的回复】{content}")
         elif is_group:
             sender = str(item.get("sender", "")).strip()
-            if sender:
-                parts.append(f"{time_tag}{sender}: {content}")
-            else:
-                parts.append(f"{time_tag}群友: {content}")
+            parts.append(f"{time_tag}{sender or '群友'}: {content}")
         else:
             parts.append(f"{time_tag}对方: {content}")
+    return "\n".join(parts)
 
-    if not parts:
-        return ""
 
-    # 头部说明：帮助 AI 理解上下文结构
-    header = (
-        "【以下是与该联系人的历史聊天记录，按时间顺序排列】\n"
-        "- 带「【我的回复】」的是你之前发出去的消息——这是你说过的话，仅供参考，不要重复自己的话\n"
-        "- 带人名前缀的是对方发的消息\n"
-        "- 时间戳表示消息发生的实际时间，越早的消息越靠前\n"
-        "---\n"
-    )
-    return header + "\n".join(parts)
+def build_context_for_reply(contact: str, max_context: int = 20, is_group: bool = False) -> str:
+    """构建联系人/群聊的历史上下文，用于注入 AI 提示词。
+
+    兼容旧接口；实际构造统一在 ai.context_builder。
+    """
+    from ai.context_builder import build_reply_context
+    result = build_reply_context(
+        contact, is_group=is_group, max_messages=max_context)
+    return result["context_text"]
 
 
 
@@ -369,6 +462,157 @@ def get_messages_for_contact(contact: str, limit: int = 50, is_group: bool = Fal
         else:
             msgs = list(_MEMORY.get(contact, []))
     return msgs[-limit:] if len(msgs) > limit else msgs
+
+
+def _merge_key(msg: dict) -> tuple:
+    """序列对齐用的消息键：只比较角色和文本，忽略时间戳/来源。"""
+    return (str(msg.get("role") or "other"), str(msg.get("content") or "").strip())
+
+
+def merge_ocr_messages(contact: str, ocr_messages: list, is_group: bool = False,
+                       source_self: str = "manual", mark_replied: bool = False,
+                       limit: int = 500) -> dict:
+    """把 OCR 识别到的可见窗口合并进权威记忆。
+
+    设计原则：
+    - 记忆是权威，OCR 只负责补充“记忆里没有的新消息”；
+    - 用序列对齐找出 OCR 与记忆的重叠部分，避免把同一条消息重复保存；
+    - 对方消息只会在会话尾部新增；即使 OCR 把最新消息排到了窗口顶部，
+      也追加到记忆尾部，而不是插到历史中间；
+    - 人工发送的 self 消息（记忆里没有）按 OCR 锚点插入，保证和上下文顺序一致。
+
+    返回:
+        {"added": [...], "skipped": int, "order_conflict": bool}
+    """
+    empty = {"added": [], "skipped": 0, "order_conflict": False}
+    if not contact or not ocr_messages:
+        return empty
+
+    # 清洗 OCR 输入，统一角色名；保留 sender 供群聊使用。
+    ocr = []
+    for raw in ocr_messages:
+        if not isinstance(raw, dict):
+            continue
+        role = str(raw.get("role", "other")).strip().lower()
+        if role not in ("self", "other"):
+            role = "other"
+        content = str(raw.get("content", "") or "").strip()
+        if not content:
+            continue
+        item = {"role": role, "content": content}
+        sender = str(raw.get("sender", "") or "").strip()
+        if sender:
+            item["sender"] = sender
+        ocr.append(item)
+    if not ocr:
+        return empty
+
+    with _LOCK:
+        store = _GROUP_MEMORY if is_group else _MEMORY
+        mem = store[contact]
+        base = max(0, len(mem) - max(1, int(limit)))
+        mem_tail = list(mem[base:])
+        mem_keys = [_merge_key(m) for m in mem_tail]
+        ocr_keys = [_merge_key(m) for m in ocr]
+
+        matcher = difflib.SequenceMatcher(None, mem_keys, ocr_keys, autojunk=False)
+        matched_ocr = set()
+        anchor_map = {}  # OCR 下标 -> 记忆绝对下标
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag != "equal":
+                continue
+            for off in range(i2 - i1):
+                j = j1 + off
+                matched_ocr.add(j)
+                anchor_map[j] = base + i1 + off
+
+        # 已存在的消息：需要时补 replied 标记（必须在下标未被插入打乱前做）。
+        if mark_replied:
+            for j, abs_idx in anchor_map.items():
+                if ocr[j]["role"] != "other":
+                    continue
+                if 0 <= abs_idx < len(mem) and not mem[abs_idx].get("replied"):
+                    mem[abs_idx]["replied"] = True
+
+        new_indices = [j for j in range(len(ocr)) if j not in matched_ocr]
+        if not new_indices:
+            if mark_replied and anchor_map:
+                save_group_memory() if is_group else save_memory()
+            return {"added": [], "skipped": len(ocr), "order_conflict": False}
+
+        # OCR 把一条新的对方消息排到了匹配锚点之前 → 记录顺序冲突，供链路诊断。
+        matched_after = set(anchor_map)
+        order_conflict = any(
+            ocr[j]["role"] == "other" and any(k > j for k in matched_after)
+            for j in new_indices
+        )
+
+        now = datetime.now().isoformat(timespec="seconds")
+        first_new = new_indices[0]
+        anchored_self = []   # (插入位置, OCR 下标, item)
+        tail_items = []      # (OCR 下标, item) —— 对方消息 / 无锚点 self，按 OCR 顺序追加到尾部
+        added = []
+        for j in new_indices:
+            m = ocr[j]
+            item = {
+                "id": new_message_id(),
+                "role": m["role"],
+                "content": m["content"],
+                "timestamp": now,
+                "source": source_self if m["role"] == "self" else "other",
+            }
+            if m.get("sender"):
+                item["sender"] = m["sender"]
+            if mark_replied and m["role"] == "other":
+                item["replied"] = True
+            added.append(item)
+
+            # 只有“窗口里第一条新消息”是 self 时，才按锚点插到历史中间；
+            # 如果它前面已经有新的对方消息，说明它发生在这些新消息之后，
+            # 应该和新消息一起按 OCR 顺序追加到尾部。
+            if m["role"] == "self" and j == first_new:
+                prev = max((k for k in matched_after if k < j), default=None)
+                nxt = min((k for k in matched_after if k > j), default=None)
+                if prev is not None:
+                    anchored_self.append((anchor_map[prev] + 1, j, item))
+                elif nxt is not None:
+                    anchored_self.append((anchor_map[nxt], j, item))
+                else:
+                    tail_items.append((j, item))
+            else:
+                tail_items.append((j, item))
+
+        # 先插入有锚点的人工 self 消息；同一位置按 OCR 顺序保持先后。
+        grouped = defaultdict(list)
+        for pos, j, item in anchored_self:
+            grouped[max(base, min(pos, len(mem)))].append((j, item))
+        offset = 0
+        for pos in sorted(grouped):
+            group = sorted(grouped[pos], key=lambda x: x[0])
+            insert_at = pos + offset
+            for k, (_, item) in enumerate(group):
+                mem.insert(insert_at + k, item)
+            offset += len(group)
+
+        # 其余新消息按 OCR 顺序追加到尾部。
+        for _, item in sorted(tail_items, key=lambda x: x[0]):
+            mem.append(item)
+
+        limit_total = _max_messages_per_contact()
+        if len(mem) > limit_total:
+            del mem[:len(mem) - limit_total]
+
+    if is_group:
+        save_group_memory()
+    else:
+        save_memory()
+
+    logger.info(
+        "OCR 合并: 联系人=%s, OCR=%d 条, 新增=%d 条, 冲突=%s",
+        contact, len(ocr), len(added), order_conflict,
+    )
+    return {"added": added, "skipped": len(ocr) - len(added),
+            "order_conflict": order_conflict}
 
 
 def find_unreplied_messages(contact: str, screenshot_msgs: list, is_group: bool = False) -> list:
@@ -514,7 +758,8 @@ def add_group_message(group_name: str, role: str, content: str,
                       sender: Optional[str] = None,
                       api_key: str = "", model: str = "", base_url: str = "",
                       mark_replied: bool = False,
-                      dedup_limit: int = 50) -> None:
+                      dedup_limit: int = 50,
+                      source: Optional[str] = None) -> None:
     """保存群聊消息到记忆，英文内容异步翻译。"""
     if not group_name or not content:
         return
@@ -532,9 +777,11 @@ def add_group_message(group_name: str, role: str, content: str,
                     return
 
     item = {
+        "id": new_message_id(),
         "role": role,
         "content": str(content),
         "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "source": source or ("self" if role == "self" else "other"),
     }
     if sender:
         item["sender"] = sender
@@ -1050,12 +1297,47 @@ def _translate_to_chinese(text: str, api_key: str, model: str = "qwen-plus",
         return None
 
 
+def attach_translation_async(contact: str, item: dict, is_group: bool = False,
+                             api_key: str = "", model: str = "",
+                             base_url: str = "") -> None:
+    """给已经写入记忆的消息补一个中文翻译（仅英文，异步、失败不影响主流程）。"""
+    content = str((item or {}).get("content") or "")
+    timestamp = str((item or {}).get("timestamp") or "")
+    if not contact or not api_key or not content or not _is_english(content):
+        return
+
+    def _run():
+        try:
+            translation = _translate_to_chinese(
+                content, api_key=api_key, model=model, base_url=base_url)
+            if not translation:
+                return
+            with _LOCK:
+                store = _GROUP_MEMORY if is_group else _MEMORY
+                for msg in store.get(contact, []):
+                    if (msg.get("content") == content
+                            and msg.get("timestamp") == timestamp
+                            and "translation" not in msg):
+                        msg["translation"] = translation
+                        break
+            if is_group:
+                save_group_memory()
+            else:
+                save_memory()
+            logger.debug("记忆翻译完成: %s -> %s", content[:30], translation[:30])
+        except Exception as exc:
+            logger.debug("记忆翻译异常（不影响主流程）: %s", exc)
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
 def add_message_with_translation(contact: str, role: str, content: str,
                                   api_key: str = "", model: str = "",
                                   base_url: str = "",
                                   sender: Optional[str] = None,
                                   mark_replied: bool = False,
-                                  dedup_limit: int = 50) -> None:
+                                  dedup_limit: int = 50,
+                                  source: Optional[str] = None) -> None:
     """
     保存消息到记忆，如果内容是英文则异步尝试翻译并追加翻译结果。
     翻译不阻塞主流程，失败时仍保存原文。
@@ -1076,9 +1358,11 @@ def add_message_with_translation(contact: str, role: str, content: str,
                     return
 
     item = {
+        "id": new_message_id(),
         "role": role,
         "content": str(content),
         "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "source": source or ("self" if role == "self" else "other"),
     }
     if sender:
         item["sender"] = sender

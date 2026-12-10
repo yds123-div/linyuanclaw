@@ -9376,6 +9376,75 @@ function traceT(k, fb){ try{ var v=window.I18N.t(k); return (v===k?fb:v)||fb; }c
 function traceEsc(s){ return escapeHtml(String(s==null?'':s)); }
 function traceTime(s){ return s ? String(s).replace('T',' ') : '-'; }
 function traceJson(v){ try{ return JSON.stringify(v,null,2); }catch(e){ return String(v); } }
+function traceNum(v, digits){ return (v==null||isNaN(Number(v)))?'-':Number(v).toFixed(digits==null?2:digits); }
+function traceCandidatesBlock(c){
+  c = c || {};
+  var sel = c.selected||[], scored = c.scored||[], dropped = c.dropped||[], fetched = c.fetched||[];
+  var h = '<div style="border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:rgba(255,255,255,.02);">';
+  h += '<div style="font-size:12px;font-weight:600;margin-bottom:6px;">候选决策</div>';
+  h += '<div style="font-size:11px;opacity:.7;margin-bottom:6px;">抓取 '+fetched.length+' · 淘汰 '+dropped.length+' · 评分 '+scored.length+' · 入选 '+sel.length+' · 门槛 >'+traceNum(c.threshold,2)
+    +(c.score_model?' · 评分模型 '+traceEsc(c.score_model):'')
+    +(c.score_elapsed_ms!=null?' · 评分耗时 '+traceEsc(String(c.score_elapsed_ms))+'ms':'');
+  if(c.score_error) h += ' · <span style="color:#f87171;">评分失败: '+traceEsc(c.score_error)+'</span>';
+  h += '</div>';
+  if(scored.length){
+    h += '<table class="history-table" style="font-size:11px;"><thead><tr><th>#</th><th>入选</th><th>总分</th><th>语境</th><th>意图</th><th>口语</th><th>安全</th><th>理由</th><th>候选</th></tr></thead><tbody>';
+    scored.forEach(function(it, i){
+      var d = it.dimensions || {};
+      h += '<tr>'
+        +'<td>'+(it.source_index!=null?it.source_index:i)+'</td>'
+        +'<td>'+(it.selected?'<span style="color:#4ade80;">✓</span>':'')+'</td>'
+        +'<td><b>'+traceNum(it.score,3)+'</b></td>'
+        +'<td>'+traceNum(d.context)+'</td><td>'+traceNum(d.intent)+'</td><td>'+traceNum(d.natural)+'</td><td>'+traceNum(d.safe)+'</td>'
+        +'<td style="max-width:240px;white-space:normal;">'+traceEsc(it.reason||'')+'</td>'
+        +'<td style="max-width:260px;white-space:normal;">'+traceEsc((it.lines||[]).join(' / '))+'</td>'
+        +'</tr>';
+    });
+    h += '</tbody></table>';
+  }else if(fetched.length){
+    h += '<div style="font-size:11px;opacity:.6;">评分未产生结果，本轮不放候选素材。</div>';
+  }else{
+    h += '<div style="font-size:11px;opacity:.6;">本轮未抓到候选。</div>';
+  }
+  if(dropped.length){
+    h += '<div style="font-size:11px;opacity:.7;margin-top:6px;">本地淘汰：</div><ul style="margin:4px 0 0 16px;font-size:11px;">';
+    dropped.forEach(function(d){
+      var lines = (d.candidate && d.candidate.lines) ? d.candidate.lines.join(' / ') : '';
+      h += '<li>#'+d.index+' '+traceEsc(lines)+' — '+traceEsc(d.reason||'')+'</li>';
+    });
+    h += '</ul>';
+  }
+  h += '</div>';
+  return h;
+}
+function traceChatRhythmBlock(r){
+  r = r || {};
+  var h = '<div style="border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:rgba(255,255,255,.02);">';
+  h += '<div style="font-size:12px;font-weight:600;margin-bottom:6px;">聊天节奏</div>';
+  h += '<div style="font-size:11px;line-height:1.7;">'
+    +'最近自己连续问句: '+traceEsc(String(r.history_question_turns!=null?r.history_question_turns:'-'))
+    +' · 本轮是问句: '+traceEsc(String(r.reply_is_question))
+    +' · 已强制陈述: '+traceEsc(String(r.forced_statement))
+    +(r.violation?' · <span style="color:#f87171;">'+traceEsc(r.violation)+'</span>':'')
+    +'</div></div>';
+  return h;
+}
+function traceStyleBlock(s, a){
+  s = s || {}; a = a || {};
+  var adopted = a.adopted===null ? '无候选' : (a.adopted ? '已采用' : '未明显采用');
+  var h = '<div style="border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:rgba(255,255,255,.02);">';
+  h += '<div style="font-size:12px;font-weight:600;margin-bottom:6px;">风格 / 采用度</div>';
+  h += '<div style="font-size:11px;line-height:1.7;">'
+    +'字数: '+traceEsc(String(s.chars!=null?s.chars:'-'))+' / 建议 ≤'+traceEsc(String(s.max_chars_hint||20))
+    +' · 问句: '+traceEsc(String(s.questions!=null?s.questions:'-'))
+    +' · 以问号结尾: '+traceEsc(String(s.ends_question))
+    +'<br>AI 腔词: '+traceEsc((s.ai_terms||[]).join('、')||'无')
+    +' · 风格 OK: '+traceEsc(String(s.ok))
+    +'<br>候选采用: 最像 #'+traceEsc(String(a.best_index!=null?a.best_index:'-'))
+    +'，相似度 '+traceNum(a.best_overlap)+' · '+traceEsc(adopted)
+    +'</div></div>';
+  return h;
+}
 function traceOutcomeBadge(o){
   var colors={sent:'#4ade80',partial:'#fbbf24',skipped:'#94a3b8',failed:'#f87171',simulated:'#22d3ee',abandoned:'#a855f7',running:'#fbbf24'};
   return '<span style="padding:2px 7px;border-radius:999px;font-size:11px;background:rgba(255,255,255,.08);color:'+(colors[o]||'#ccc')+';">'+traceEsc(o)+'</span>';
@@ -9498,6 +9567,9 @@ async function loadTraceDetail(id){
   }
   var rec=p.recognition||{};
   if(Object.keys(rec).length) h.push(block('识别到的对话', traceJson(rec), false));
+  if(p.candidates) h.push(traceCandidatesBlock(p.candidates));
+  if(p.chat_rhythm) h.push(traceChatRhythmBlock(p.chat_rhythm));
+  if(p.style_check || p.adoption) h.push(traceStyleBlock(p.style_check, p.adoption));
   var steps=p.steps||[];
   if(steps.length) h.push(block('时间线（'+steps.length+' 步）', steps.map(function(s){return '['+s.at_ms+'ms] '+s.name+'\n'+traceJson(s.data);}).join('\n\n'), false));
   var pr=p.prompts||{};

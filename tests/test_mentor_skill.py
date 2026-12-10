@@ -25,8 +25,7 @@ def test_core_prompt_is_bundled():
 def test_core_prompt_contains_key_rules():
     core = skill_loader.load_core()
     assert "硬聊" in core
-    assert "候选评分" in core
-    assert "6–8" in core
+    assert "候选素材" in core
     assert "答非所问" in core
     assert "只输出" in core
     assert "【表达要求】" in core
@@ -37,9 +36,11 @@ def test_core_prompt_contains_key_rules():
     assert "冷笑话" in core
     assert "问她一件具体的小事" in core
     assert "不要每轮都逗" in core
-    assert "她→我→我们→其他" in core
+    assert "她→我→我们→其他" not in core
+    assert "先看上面的聊天记录" in core
     assert "3 条" in core
-    assert "【本轮话题状态】" in core
+    assert "连续问了 3 条" in core
+    assert "她→我→我们" in core
     assert "5. 低投入：" not in core
 
 
@@ -82,7 +83,7 @@ def test_filter_candidates_drops_repetition():
         {"query": "睡了吗", "lines": ["还没"]},
     ]
     kept = script_lookup.filter_candidates(candidates, messages)
-    assert kept == [{"query": "睡了吗", "lines": ["还没"]}]
+    assert kept == [{"query": "睡了吗", "lines": ["还没"], "source_index": 1}]
 
 
 def test_filter_candidates_drops_out_of_context_words():
@@ -100,7 +101,10 @@ def test_filter_candidates_drops_manipulation_red_lines():
 def test_filter_candidates_keeps_normal_material():
     messages = [{"role": "other", "content": "在干嘛"}]
     candidates = [{"query": "在干嘛", "lines": ["刚忙完，你呢"]}]
-    assert script_lookup.filter_candidates(candidates, messages) == candidates
+    kept = script_lookup.filter_candidates(candidates, messages)
+    assert len(kept) == 1
+    assert kept[0]["lines"] == candidates[0]["lines"]
+    assert kept[0]["source_index"] == 0
 
 
 def test_default_candidate_count_is_three():
@@ -177,7 +181,6 @@ def test_generate_reply_injects_skill_and_candidate_prompt(monkeypatch):
         reference_hint={"candidates": [{"query": "在干嘛", "lines": ["刚忙完"]}]},
         skill_core="【恋爱军师提示词】测试",
         skill_reference="",
-        mentor_ledger="【本轮话题状态】测试",
     )
 
     assert reply == "好"
@@ -187,11 +190,18 @@ def test_generate_reply_injects_skill_and_candidate_prompt(monkeypatch):
         for item in messages
     )
     user_text = messages[-1]["content"]
-    assert "【话术候选素材】" in user_text
+    assert "【话术候选素材（优先参考，不是必须）】" in user_text
+    assert "优先参考" in user_text
+    assert "可以不采用" in user_text
     assert "可以问一个具体的小问题" in user_text
     assert "不要连续追问或查户口" in user_text
     assert "不要每条都反问" not in user_text
     assert "除非对方明确在问，否则不要反问" not in user_text
-    assert "【本轮话题状态】测试" in user_text
-    assert user_text.index("【话术候选素材】") < user_text.index("【本轮话题状态】测试")
-    assert user_text.index("【本轮话题状态】测试") < user_text.index("【表达要求】")
+    assert "【话题节奏】" in user_text
+    assert "连续说了 3 条" in user_text
+    assert "【聊天节奏】" in user_text
+    assert "连续问了 3 条" in user_text
+    assert "她→我→我们" in user_text
+    assert user_text.index("【话题节奏】") < user_text.index("【聊天节奏】")
+    assert user_text.index("【聊天节奏】") < user_text.index("【话术候选素材（优先参考，不是必须）】")
+    assert user_text.index("【话术候选素材（优先参考，不是必须）】") < user_text.index("【表达要求】")

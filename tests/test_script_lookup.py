@@ -213,7 +213,8 @@ def test_scoring_prompt_contains_rubric_and_json():
     assert "关系阶段" in text
     assert "0.85" in text
     assert '"scores"' in text
-    assert '"sendable"' in text
+    assert '"reason"' in text
+    assert '"context"' in text
 
 
 def test_reference_requires_picking_a_candidate():

@@ -21,6 +21,8 @@ data/mobile_devices.json
 
 # 个人聊天数据（隐私，禁止入库）
 data/chat_memory.json
+data/chat_memory.json.bak
+data/chat_memory.json.*.bak
 data/group_memory.json
 data/group_member_counts.json
 data/contact_identities.json

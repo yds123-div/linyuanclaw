@@ -324,8 +324,13 @@ class WindowHelper:
             # 自定义模式：按用户锁定的标识校验
             if self._custom_window_class and class_name != self._custom_window_class:
                 return False
-            if self._custom_window_title and title and title != self._custom_window_title:
-                return False
+            if self._custom_window_title and title:
+                # 标题里的未读数/页数会变，按核心标题做包含匹配，
+                # 与 _score_window 的判定保持一致，避免每秒重选。
+                cur = self._title_core(title)
+                want = self._title_core(self._custom_window_title)
+                if cur and want and want not in cur and cur not in want:
+                    return False
         else:
             # 默认模式：微信窗口类名和标题校验
             if class_name not in TARGET_WINDOW_CLASSES and "Qt" not in class_name:

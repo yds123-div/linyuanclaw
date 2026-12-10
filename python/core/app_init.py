@@ -31,6 +31,16 @@ DEFAULT_CONFIG = {
     "lan_access_enabled": False,  # 是否允许同一局域网内的手机访问（重启生效）
     "auto_launch": True,  # 打包版是否开机自启（Electron 读取，false 可关闭）
     "enable_memory": True, "memory_max_context": 50, "memory_max_storage_gb": 5.0,
+    # ====== 上下文 / 长期记忆（P0/P1）======
+    "context_max_messages": 50,
+    "context_state_enabled": True,
+    "context_state_update_every": 3,
+    "context_char_budget": 0,           # 0 = 不限制；>0 时按字符预算从最旧截断
+    "context_rhythm_from_code": False,  # 连续追问/话题重复改由代码统计
+    "unified_history_boundary": False,  # 全模态路径注入“历史/截图分界”
+    "context_fact_guard": False,        # 发送前与账本 explicit 事实做冲突检查
+    "stage_gate_enabled": True,
+    "ai_suspicion_handoff": True,
     # ====== 回合链路追踪（本地 SQLite，默认常开）======
     "trace_enabled": True, "trace_retention_days": 30, "trace_max_mb": 500,
     "input_mode": "mixed", "reply_language": "auto",
@@ -40,6 +50,9 @@ DEFAULT_CONFIG = {
     "script_lookup_enabled": False,
     "script_lookup_max_results": 3,
     "script_lookup_min_score": 0.85,
+    "script_lookup_score_enabled": True,
+    "script_lookup_score_model": "",
+    "script_lookup_score_timeout": 25,
     "script_lookup_timeout": 5,
     "script_lookup_apply_group": False,
     "script_lookup_cache_ttl": 300,
@@ -49,6 +62,13 @@ DEFAULT_CONFIG = {
     "recheck_after_reply": True, "temperature": 0.5,
     "chat_button_fallback": True, "enable_group_reply": True,
     "dpi_scale": "auto",  # DPI 缩放模式：auto=自动检测, 1.0/1.25/1.5/1.75/2.0=手动指定
+    # 网页平台发送（Soul 等 Chromium 窗口）：鼠标右键粘贴 + 发送按钮 + 像素校验
+    "web_send_verify": True,
+    "verify_diff_threshold": 0.01,
+    "verify_retry": 1,
+    "web_paste_menu_dx": 39,
+    "web_paste_menu_dy": -305,
+    "web_send_button_offset": 44,
     "custom_window_regions": {},  # 自定义窗口区域（可视化框选）— 兼容旧版，新版用 platforms
     "custom_window_class": "",    # 框选时锁定的窗口类名 — 兼容旧版
     "custom_window_title": "",    # 框选时锁定的窗口标题 — 兼容旧版

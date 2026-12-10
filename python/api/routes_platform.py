@@ -422,8 +422,19 @@ def register_platform_routes(app):
     async def debug_poll_scan():
         """执行一次未读轮询扫描（不触发自动回复）。"""
         from detection.unread_poller import UnreadPoller
+        import core.globals as G
+
         poller = UnreadPoller(interval_ms=10000)
-        result = poller.scan_once(allow_when_stopped=True, trigger=False)
+        # 调试扫描允许在监控停止时滚动；临时绕过执行器的停止检查，
+        # 扫描本身 trigger=False，不会发送消息。
+        old_stop = getattr(G.rpa_executor, "_stop_check", None) if G.rpa_executor else None
+        if G.rpa_executor:
+            G.rpa_executor._stop_check = lambda: False
+        try:
+            result = poller.scan_once(allow_when_stopped=True, trigger=False)
+        finally:
+            if G.rpa_executor:
+                G.rpa_executor._stop_check = old_stop
         return {"code": 0, "result": result}
 
     @app.post("/api/platform-debug/force-cooldown")

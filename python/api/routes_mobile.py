@@ -571,9 +571,9 @@ def register_mobile_routes(app):
             if mem_contact:
                 try:
                     if mem_contact in set(get_all_groups()):
-                        add_group_message(mem_contact, "self", text)
+                        add_group_message(mem_contact, "self", text, source="manual")
                     else:
-                        add_message(mem_contact, "self", text)
+                        add_message(mem_contact, "self", text, source="manual")
                 except Exception:
                     pass
             if getattr(G, "logger", None):

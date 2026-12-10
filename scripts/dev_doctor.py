@@ -233,6 +233,43 @@ def check_logs(report: Report) -> None:
             report.info(name, f"尚未生成: {p}")
 
 
+def _count_contacts(path: Path) -> int:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return len(data) if isinstance(data, dict) else 0
+    except Exception:
+        return 0
+
+
+def check_memory_backup(report: Report) -> None:
+    data_dir = C.ROOT / "data"
+    main = data_dir / "chat_memory.json"
+    if not main.is_file():
+        report.info("聊天记忆", f"尚未生成: {main}")
+        return
+    main_count = _count_contacts(main)
+    if main_count == 0:
+        report.warn("聊天记忆", f"{main} 当前为空，检查是否误清空")
+    else:
+        report.ok("聊天记忆", f"{main_count} 个联系人")
+    backups = []
+    for name, label in (
+        ("chat_memory.json.bak", "骤降备份"),
+        ("chat_memory.json.daily.bak", "每日备份"),
+    ):
+        path = data_dir / name
+        if path.is_file():
+            backups.append((label, path, _count_contacts(path)))
+    for label, path, count in backups:
+        if count > main_count:
+            report.warn(f"聊天记忆{label}",
+                        f"{count} 个联系人，多于当前 {main_count}；如需恢复请检查 {path}")
+        else:
+            report.info(f"聊天记忆{label}", f"{count} 个联系人: {path}")
+    if not backups:
+        report.warn("聊天记忆备份", "尚未生成；下次保存时会创建每日备份")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Lin渊Claw 开发环境自检")
     parser.add_argument("--check", action="store_true", help="执行检查（默认）")
@@ -250,6 +287,7 @@ def main() -> int:
     check_window(report)
     check_config(report, tsf_ok, wind_ok)
     check_auth(report)
+    check_memory_backup(report)
     check_logs(report)
     return report.print()
 

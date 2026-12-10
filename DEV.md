@@ -9,15 +9,29 @@
 :: 1. 自检（Python/venv/依赖/驱动/TSF/窗口/日志）
 python scripts\dev_doctor.py --check
 
-:: 2. 启动（自动处理 Python 3.13 PATH、等待 :9527 就绪）
+:: 2. 检查（ruff / pytest / compileall / 前端语法，自动用 venv）
+python scripts\check.py
+
+:: 3. 启动（自动处理 Python 3.13 PATH、等待 :9527 就绪）
 python scripts\dev_run.py start
 python scripts\dev_run.py status
 
-:: 3. 停止
+:: 4. 重启并冒烟（/api/status、/api/traces、/api/config）
+python scripts\dev_smoke.py
+
+:: 5. 停止
 python scripts\dev_run.py stop
+
+:: 6. 读日志（按 UTF-8，支持过滤）
+python scripts\tail_log.py app --tail 200 --grep "ERROR|WARN"
+
+:: 7. 在交互桌面会话运行脚本（需要已登录桌面）
+powershell -NoProfile -File scripts\dev_session_run.ps1 -Script <脚本> -LogPath <日志>
 ```
 
 如果不想用启动器，仍然可以双击 `start_dev.bat`。
+
+只改 `frontend/*` 时刷新窗口即可；改 `python/*` 才需要 `dev_run.py restart`。
 
 ## 开发模式与安装包的差异
 
@@ -25,7 +39,7 @@ python scripts\dev_run.py stop
 
 | 事项 | 开发模式需要做什么 |
 |---|---|
-| Interception 内核驱动 | 管理员安装 `python\rpa\install-interception.exe /install`，**重启**，再 `python\rpa\dist\check-driver.exe check` |
+| Interception 内核驱动 | 管理员运行 `python\rpa\dist\check-driver.exe install`（自动查找同目录上级的 `install-interception.exe`），**重启**，再 `check-driver.exe check` |
 | WindInput 进程 | 手动启动 `windinput\wind_input.exe`（开发模式 Electron 会跳过） |
 | WindInput TSF 注册 | `regsvr32 windinput\wind_tsf.dll`（x64）和 `windinput\wind_tsf_x86.dll`（SysWOW64），再调用 `InstallLayoutOrTip`，然后重新登录/重启 |
 | 微信窗口适配 | 保持**双栏宽窗口**（逻辑宽 ≥ 600），窄单栏布局会让 `chat_area` 截到空白 |
@@ -63,6 +77,8 @@ Interception 注入使用物理像素，混用会导致截图截错窗口、点�
 |---|---|
 | 后端日志 | `python/logs/app.log` |
 | 输入子进程日志 | `python/logs/type_helper.log` |
+| 日志读取（UTF-8） | `python scripts/tail_log.py app --tail 200 [--grep ...]` |
+| 交互桌面会话运行 | `scripts/dev_session_run.ps1 -Script <脚本> -LogPath <日志>` |
 | 状态面板 | `python scripts/dev_status.py` |
 | 等待下一次消息流程 | `python scripts/dev_status.py --watch-flow` |
 | 开发启动器日志 | `%TEMP%\linyuan_dev.log` |
@@ -92,13 +108,22 @@ set LYCLAW_HMAC_SECRET=...
 | `红点检测完成: 发现 0 个` 但有未读 | 消息已被读掉/聊天是打开状态；服务号/公众号小点按设计忽略 | 切到别的会话再让联系人发；保持双栏 |
 | `刷屏检测触发 ... 冷却 120s` | 120 秒内同一内容重复 5 次 | 换不同内容或等冷却 |
 | `切换Lin渊五笔失败` | TSF 未注册/未重新登录 | 注册 TSF + 重新登录；或先用 `clipboard` |
+| 接口 503 / `Exceeded concurrency limit` | 同时开着 Electron 和第二个浏览器前端，轮询占满 `limit_concurrency=10` | 关掉一个前端客户端；或开发模式调高 `python/main.py` 的 `limit_concurrency` |
 
 ## 检查与测试
 
 ```bat
-python -m ruff check --select E9,F63,F7,F82 python scripts tests
-python -m compileall -q python scripts tests
+python scripts\check.py
+```
+
+`check.py` 会自动使用 `python/venv` 的解释器，依次跑 ruff、compileall、pytest 和前端内联 JS 语法检查。CI 也调用同一个脚本。
+
+只想跑单项时：
+
+```bat
+python scripts\check_frontend.py
 python -m pytest -q
+python -m ruff check --select E9,F63,F7,F82 python scripts tests
 ```
 
 CI（`.github/workflows/ci.yml`）在 `windows-latest` 上跑同样的检查。

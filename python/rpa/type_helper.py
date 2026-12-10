@@ -42,6 +42,13 @@ import io
 import threading
 from collections import OrderedDict
 
+# 子进程的 stdout/stderr 统一按 UTF-8 输出，避免父进程日志里出现 U+FFFD 乱码
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 # ====== Windows DPI 感知（必须在读取屏幕尺寸/换算鼠标坐标之前）======
 # 主后端现在按物理像素传坐标；子进程若仍为 DPI unaware，
 # GetSystemMetrics 会返回逻辑尺寸，Interception 绝对坐标换算会整体偏移。

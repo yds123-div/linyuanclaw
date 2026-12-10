@@ -109,8 +109,13 @@ def find_installer():
     candidates = []
     if getattr(sys, 'frozen', False):
         candidates.append(os.path.join(os.path.dirname(sys.executable), 'install-interception.exe'))
+    # 冻结后的 check-driver.exe 位于 python/rpa/dist/，安装器在上一级 python/rpa/
+    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
     candidates.extend([
+        os.path.join(exe_dir, 'install-interception.exe'),
+        os.path.join(os.path.dirname(exe_dir), 'install-interception.exe'),
         os.path.join(os.path.dirname(os.path.abspath(__file__)), 'install-interception.exe'),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'install-interception.exe'),
         os.path.join(os.getcwd(), 'install-interception.exe'),
     ])
     for c in candidates:

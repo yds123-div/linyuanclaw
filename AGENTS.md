@@ -5,6 +5,13 @@
 - 环境自检：`python scripts/dev_doctor.py --check`
 - 状态/流程观察：`python scripts/dev_status.py [--watch-flow]`
 - 启动/停止：`python scripts/dev_run.py start|stop|restart|status`
-- 日志：`python/logs/app.log`、`python/logs/type_helper.log`
-- 检查：`python -m ruff check --select E9,F63,F7,F82 python scripts tests`、`python -m pytest -q`
+- 日志：`python/logs/app.log`、`python/logs/type_helper.log`；读取用 `python scripts/tail_log.py app --tail 200`（UTF-8）
+- 运行时配置：`python/config/config.json`；平台配置在 `platforms.<name>`（根 `config/` 不是运行时配置）
+- 网页平台发送/窗口适配与校准：见 [docs/web-platform.md](docs/web-platform.md)
+- 交互桌面会话运行：`scripts/dev_session_run.ps1`（见 DEV.md）
+- 代码审查规则：见 [CODING_STANDARDS.md](CODING_STANDARDS.md)
+- 检查：`python scripts/check.py`（自动使用 python/venv；含 ruff、pytest、compileall、前端语法）
+- 重启并冒烟：`python scripts/dev_smoke.py`
+- 回复生成/候选评分/话题或聊天节奏/链路：见 [docs/reply-pipeline.md](docs/reply-pipeline.md)
+- 删除/重构功能前：见 [docs/refactor-checklist.md](docs/refactor-checklist.md)
 - 恋爱军师提示词：运行时内核在 `python/ai/prompts/mentor_skill_core.md`，加载逻辑在 `python/ai/skill_loader.py`；来源与许可见 `NOTICES` 和 `python/ai/prompts/LICENSE.goutoujunshi`
