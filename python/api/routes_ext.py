@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any
 
 from fastapi import HTTPException
@@ -53,6 +54,24 @@ def _require_lease() -> None:
                 "message": "先调用 /api/ext/session/start 领取编排租约",
             },
         )
+
+
+@contextmanager
+def _allow_rpa_clicks():
+    """外部编排期间临时放行 RPA 点击。
+
+    自动回复未运行时，executor._stop_check 会返回 True 并拒绝所有点击；
+    open-next / disengage 需要一次性的点击放行。
+    """
+    executor = getattr(G, "rpa_executor", None)
+    old_stop = getattr(executor, "_stop_check", None) if executor else None
+    if executor:
+        executor._stop_check = lambda: False
+    try:
+        yield
+    finally:
+        if executor:
+            executor._stop_check = old_stop
 
 
 def _stop_auto_reply() -> None:
@@ -196,15 +215,8 @@ def register_ext_routes(app) -> None:
         from detection.unread_poller import UnreadPoller
 
         poller = UnreadPoller(interval_ms=10000)
-        executor = getattr(G, "rpa_executor", None)
-        old_stop = getattr(executor, "_stop_check", None) if executor else None
-        if executor:
-            executor._stop_check = lambda: False
-        try:
+        with _allow_rpa_clicks():
             result = poller.scan_once(allow_when_stopped=True, trigger=False)
-        finally:
-            if executor:
-                executor._stop_check = old_stop
 
         error = str(result.get("error") or "")
         if error in {"components-not-ready", "target-window-not-found", "no-contact-list-rect"}:
@@ -225,7 +237,8 @@ def register_ext_routes(app) -> None:
             )
         from core.chat_recognizer import _open_first_unread_chat
 
-        opened = bool(_open_first_unread_chat())
+        with _allow_rpa_clicks():
+            opened = bool(_open_first_unread_chat())
         helper = getattr(G, "window_helper", None)
         hwnd = 0
         if helper:
@@ -440,7 +453,8 @@ def register_ext_routes(app) -> None:
 
         config = get_config()
         if _is_web_config(config):
-            _disengage_web(config)
+            with _allow_rpa_clicks():
+                _disengage_web(config)
             return {"ok": True, "disengaged": True}
         return {"ok": True, "disengaged": False, "reason": "not_web_platform"}
 

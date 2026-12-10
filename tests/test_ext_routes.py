@@ -94,6 +94,35 @@ def test_open_next_returns_current_unread(client, monkeypatch):
     assert data["hwnd"] == 123
 
 
+def test_open_next_temporarily_bypasses_stop_check(client, monkeypatch):
+    class FakeWindowHelper:
+        def get_active_hwnd(self):
+            return 123
+
+    class FakeExecutor:
+        def __init__(self):
+            self._stop_check = lambda: True
+
+    executor = FakeExecutor()
+    monkeypatch.setattr(G, "window_helper", FakeWindowHelper())
+    monkeypatch.setattr(G, "rpa_executor", executor)
+    seen = {}
+
+    def fake_open():
+        seen["stop"] = executor._stop_check()
+        return True
+
+    monkeypatch.setattr(
+        "core.chat_recognizer._open_first_unread_chat", fake_open
+    )
+
+    data = client.post("/api/ext/open-next", json={}).json()
+    assert data["opened"] is True
+    assert seen["stop"] is False
+    # 调用结束后恢复原来的停止检查
+    assert executor._stop_check() is True
+
+
 def test_read_current_chat(client, monkeypatch):
     monkeypatch.setattr("config_manager.get_config", lambda: {})
     monkeypatch.setattr(
