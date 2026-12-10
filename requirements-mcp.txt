@@ -1,0 +1,4 @@
+# Lin渊Claw MCP 适配层依赖（可选，与后端运行时分离）
+# 安装：python/venv/Scripts/python.exe -m pip install -r requirements-mcp.txt
+mcp>=2.3,<3
+httpx>=0.24
