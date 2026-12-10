@@ -140,6 +140,7 @@ MCP Prompt：`mentor_skill`。
 | `external_session_required` | 先调用 `lc_start_session` |
 | `external_session_expired` | 租约过期；重新 `lc_start_session`，长流程加 heartbeat |
 | `contact_mismatch` | 当前打开的会话不是目标联系人；先 `lc_read_current_chat` 确认，或 `force=true` + `reason` |
+| `open-next` 点击无效 / 识别到别的窗口 | 目标聊天窗口被终端等窗口遮挡；先把聊天窗口置前。Windows 可能阻止后台进程抢焦点 |
 | `window_disabled` | 该窗口停用了；启用窗口或 `force=true` |
 | `admin_required` | 危险路由需要 `LINYUANCLAW_MCP_ADMIN=1` + `lc_admin_api` |
 | `blacklist` / `banned_words` / `human_transfer` | 发送护栏拦截；换人/改文案/先处理转人工 |
