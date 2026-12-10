@@ -10,9 +10,11 @@
 from __future__ import annotations
 
 import base64
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
@@ -116,6 +118,19 @@ def _current_unread() -> dict[str, Any]:
     }
 
 
+def _focus_hwnd(hwnd: int) -> int:
+    """把外部编排指定的窗口设为 active 并置前。"""
+    helper = getattr(G, "window_helper", None)
+    if not hwnd or not helper:
+        return 0
+    try:
+        helper.set_active_hwnd(hwnd)
+        helper.bring_to_front(hwnd)
+    except Exception:
+        return 0
+    return hwnd
+
+
 def _lease_seconds(body: dict[str, Any], key: str = "lease_seconds") -> int:
     try:
         value = int(body.get(key) or _DEFAULT_LEASE_SECONDS)
@@ -212,6 +227,12 @@ def register_ext_routes(app) -> None:
     @app.post("/api/ext/scan")
     def ext_scan(body: dict | None = None):
         _require_lease()
+        body = body or {}
+        try:
+            hwnd = int(body.get("hwnd") or 0)
+        except (TypeError, ValueError):
+            hwnd = 0
+        _focus_hwnd(hwnd)
         from detection.unread_poller import UnreadPoller
 
         poller = UnreadPoller(interval_ms=10000)
@@ -235,6 +256,12 @@ def register_ext_routes(app) -> None:
             return JSONResponse(
                 status_code=503, content={"ok": False, "error": "window_helper_unavailable"}
             )
+        body = body or {}
+        try:
+            requested_hwnd = int(body.get("hwnd") or 0)
+        except (TypeError, ValueError):
+            requested_hwnd = 0
+        _focus_hwnd(requested_hwnd)
         from core.chat_recognizer import _open_first_unread_chat
 
         with _allow_rpa_clicks():
@@ -257,6 +284,11 @@ def register_ext_routes(app) -> None:
     def ext_read_current(body: dict | None = None):
         _require_lease()
         body = body or {}
+        try:
+            hwnd = int(body.get("hwnd") or 0)
+        except (TypeError, ValueError):
+            hwnd = 0
+        _focus_hwnd(hwnd)
         from config_manager import get_config
         from core.chat_recognizer import _recognize_current_chat
 
@@ -266,25 +298,47 @@ def register_ext_routes(app) -> None:
                 status_code=502, content={"ok": False, "error": "recognition_failed"}
             )
 
+        helper = getattr(G, "window_helper", None)
+        effective_hwnd = hwnd
+        if not effective_hwnd and helper:
+            try:
+                effective_hwnd = int(helper.get_active_hwnd() or 0)
+            except Exception:
+                effective_hwnd = 0
+
+        contact_name = str(result.get("contact_name") or "")
+        G.last_read_contact = contact_name
+        G.last_read_hwnd = effective_hwnd
+        G.last_read_at = time.time()
+
         payload: dict[str, Any] = {
             "ok": True,
-            "contact_name": result.get("contact_name", ""),
+            "contact_name": contact_name,
             "is_group": bool(result.get("is_group")),
             "group_member_count": int(result.get("group_member_count") or 0),
             "has_message": bool(result.get("has_message")),
             "messages": result.get("messages") or [],
+            "hwnd": effective_hwnd,
         }
 
         if body.get("include_screenshot"):
+            mode = str(body.get("screenshot_mode") or "base64").strip().lower()
             try:
                 import cv2
                 from ai.vision_analyzer import capture_chat_image
 
-                img = capture_chat_image(G.window_helper, prefer_background=False)
+                img = capture_chat_image(G.window_helper, prefer_background=True)
                 if img is not None:
                     ok, buf = cv2.imencode(".png", img)
                     if ok:
-                        payload["screenshot_b64"] = base64.b64encode(buf.tobytes()).decode("ascii")
+                        if mode == "path":
+                            path = Path(tempfile.gettempdir()) / "linyuanclaw_chat.png"
+                            path.write_bytes(buf.tobytes())
+                            payload["screenshot_path"] = str(path)
+                        else:
+                            payload["screenshot_b64"] = base64.b64encode(
+                                buf.tobytes()
+                            ).decode("ascii")
             except Exception as exc:
                 payload["screenshot_error"] = str(exc)
 

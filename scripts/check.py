@@ -38,9 +38,15 @@ def main() -> int:
     print(f"使用 Python: {python}", flush=True)
     checks = [
         ("ruff", [python, "-m", "ruff", "check", "--select", "E9,F63,F7,F82",
-                  "python", "scripts", "tests"]),
-        ("compileall", [python, "-m", "compileall", "-q", "python", "scripts", "tests"]),
+                  "python", "scripts", "tests", "linyuanclaw_mcp", "mcp_server.py"]),
+        ("ruff-unused", [python, "-m", "ruff", "check", "--select", "F401,F841",
+                         "linyuanclaw_mcp", "mcp_server.py",
+                         "python/api/manual_send.py", "python/api/routes_ext.py"]),
+        ("compileall", [python, "-m", "compileall", "-q", "python", "scripts", "tests",
+                        "linyuanclaw_mcp", "mcp_server.py"]),
         ("pytest", [python, "-m", "pytest", "-q"]),
+        ("mcp_manifest", [python, str(ROOT / "scripts" / "gen_mcp_manifest.py"), "--check"]),
+        ("mcp_e2e", [python, str(ROOT / "scripts" / "mcp_e2e_stub.py")]),
         ("frontend", [python, str(ROOT / "scripts" / "check_frontend.py")]),
     ]
     ok = True

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,23 +92,33 @@ def extract_routes() -> list[dict]:
                         "danger": is_danger(upper, path),
                         "write": upper != "GET",
                         "sensitive": path.startswith(_SENSITIVE_PREFIXES),
-                        "source": f"{file.name}:{node.lineno}",
                     }
                 )
     routes.sort(key=lambda item: (item["path"], item["method"]))
     return routes
 
 
-def main() -> None:
+def main() -> int:
     routes = extract_routes()
+    payload = json.dumps(routes, ensure_ascii=False, indent=2) + "\n"
+    if "--check" in sys.argv:
+        try:
+            current = OUTPUT.read_text(encoding="utf-8")
+        except OSError:
+            current = ""
+        if current != payload:
+            print(f"MCP route manifest is stale: {OUTPUT}", flush=True)
+            print("Run: python scripts/gen_mcp_manifest.py", flush=True)
+            return 1
+        print(f"MCP route manifest OK ({len(routes)} routes)", flush=True)
+        return 0
+
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT.write_text(
-        json.dumps(routes, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    OUTPUT.write_text(payload, encoding="utf-8")
     danger = sum(1 for item in routes if item["danger"])
     print(f"{len(routes)} routes -> {OUTPUT} (danger={danger})")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

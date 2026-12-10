@@ -576,6 +576,11 @@ class WindowHelper:
                     best_score = score
                     best = c
             if best:
+                # 自定义平台（如 Soul）：按锁定的标题核心/类名过滤，
+                # 避免把 Docker、其他 Chromium 窗口当成聊天窗口。
+                if self._custom_window_class or self._custom_window_title:
+                    if not self._is_valid_main_window(best["hwnd"]):
+                        continue
                 result.append({
                     "hwnd": best["hwnd"],
                     "pid": pid,

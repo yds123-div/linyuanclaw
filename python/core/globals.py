@@ -23,6 +23,10 @@ current_unread_contact = ""
 current_unread_row_y = 0
 # 当前打开的未读会话“身份指纹”（头像+昵称，用于回复上限冷却）
 current_unread_identity = ""
+# 最近一次 read-current 的识别结果（MCP 外部编排用于 OCR 失败时回退）
+last_read_contact = ""
+last_read_hwnd = 0
+last_read_at = 0.0
 # 启用回复的窗口句柄集合（空=全部窗口都回复，非空=只回复集合中的窗口）
 enabled_hwnds = set()
 

@@ -82,17 +82,32 @@ def pick_hwnd(preferred: int = 0) -> int:
     return int(windows[0]["hwnd"]) if windows else 0
 
 
-def current_contact() -> str:
+def current_contact(expected_contact: str = "") -> str:
     try:
         from ai.vision_analyzer import capture_chat_image
         from core.chat_recognizer import _ocr_contact_name
 
-        img = capture_chat_image(G.window_helper)
-        return _ocr_contact_name(img) or ""
+        img = capture_chat_image(G.window_helper, prefer_background=True)
+        name = _ocr_contact_name(img) or ""
+        if name:
+            return name
     except Exception as exc:
         if getattr(G, "logger", None):
             G.logger.warning("识别当前会话失败: %s", exc)
-        return ""
+
+    # 名称栏 OCR 失败时，回退到最近一次 read-current 的结果（仅 60 秒内且联系人匹配）
+    fallback = str(getattr(G, "last_read_contact", "") or "").strip()
+    last_at = float(getattr(G, "last_read_at", 0.0) or 0.0)
+    if (
+        fallback
+        and expected_contact
+        and same_name(fallback, expected_contact)
+        and time.time() - last_at <= 60
+    ):
+        if getattr(G, "logger", None):
+            G.logger.info("当前会话 OCR 为空，回退到最近一次识别结果: %s", fallback)
+        return fallback
+    return ""
 
 
 def _blacklisted(contact: str) -> bool:
@@ -204,7 +219,7 @@ def send_manual_reply(
         G.window_helper.bring_to_front(hwnd)
         time.sleep(0.25)
 
-        current = current_contact()
+        current = current_contact(contact)
         verified = False
         if contact and current:
             if same_name(current, contact):

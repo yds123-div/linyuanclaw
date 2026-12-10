@@ -404,7 +404,12 @@ def _recognize_current_chat(c: dict):
     if recognition_method == "raw_vision":
         return _recognize_raw_with_retries(c)
 
-    img = capture_chat_image(G.window_helper, prefer_background=False)
+    platform_cfg = _get_active_platform_cfg(c)
+    is_web = (
+        (platform_cfg.get("message_detection", {}) or {}).get("method") == "unread_poll"
+        or (platform_cfg.get("message_recognition", {}) or {}).get("method") == "raw_vision"
+    )
+    img = capture_chat_image(G.window_helper, prefer_background=is_web)
     if img is None:
         G.logger.warning("聊天截图失败")
         return None

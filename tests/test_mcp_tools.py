@@ -58,7 +58,16 @@ def _handler(request: httpx.Request) -> httpx.Response:
     if path == "/api/ext/review":
         return httpx.Response(200, json={"ok": True, "passed": True})
     if path == "/api/ext/send":
-        return httpx.Response(200, json={"ok": True, "sent": "hi", "verified": True})
+        body = json.loads(request.content or b"{}")
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "sent": "hi",
+                "verified": True,
+                "hwnd": body.get("hwnd"),
+            },
+        )
     if path == "/api/ext/disengage":
         return httpx.Response(200, json={"ok": True, "disengaged": True})
     if path == "/api/ext/cooldown":
@@ -134,10 +143,13 @@ def test_context_review_send(monkeypatch):
     assert review["passed"] is True
 
     sent = _json(
-        fake.tools["lc_send_reply"]("hi", contact="张三", request_id="req-1")
+        fake.tools["lc_send_reply"](
+            "hi", contact="张三", request_id="req-1", hwnd=12345
+        )
     )
     assert sent["ok"] is True
     assert sent["sent"] == "hi"
+    assert sent["hwnd"] == 12345
 
 
 def test_api_call_redacts_config_keys(monkeypatch):

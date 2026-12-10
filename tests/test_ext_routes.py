@@ -141,6 +141,64 @@ def test_read_current_chat(client, monkeypatch):
     assert data["messages"][0]["text"] == "在吗"
 
 
+def test_read_current_sets_last_read_and_hwnd(client, monkeypatch):
+    class FakeWindowHelper:
+        def __init__(self):
+            self.active = 0
+            self.focused = []
+
+        def set_active_hwnd(self, hwnd):
+            self.active = hwnd
+
+        def bring_to_front(self, hwnd):
+            self.focused.append(hwnd)
+
+        def get_active_hwnd(self):
+            return self.active
+
+    fake = FakeWindowHelper()
+    monkeypatch.setattr(G, "window_helper", fake)
+    monkeypatch.setattr("config_manager.get_config", lambda: {})
+    monkeypatch.setattr(
+        "core.chat_recognizer._recognize_current_chat",
+        lambda c: {"contact_name": "张三", "is_group": False, "has_message": True, "messages": []},
+    )
+
+    data = client.post("/api/ext/read-current", json={"hwnd": 12345}).json()
+    assert data["hwnd"] == 12345
+    assert fake.active == 12345
+    assert fake.focused == [12345]
+    assert G.last_read_contact == "张三"
+    assert G.last_read_hwnd == 12345
+
+
+def test_read_current_screenshot_path_mode(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("config_manager.get_config", lambda: {})
+    monkeypatch.setattr(
+        "core.chat_recognizer._recognize_current_chat",
+        lambda c: {"contact_name": "张三", "is_group": False, "has_message": True, "messages": []},
+    )
+    import numpy as np
+
+    monkeypatch.setattr(
+        "ai.vision_analyzer.capture_chat_image",
+        lambda *args, **kwargs: np.zeros((4, 4, 3), dtype=np.uint8),
+    )
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+
+    data = client.post(
+        "/api/ext/read-current",
+        json={"include_screenshot": True, "screenshot_mode": "path"},
+    ).json()
+    assert "screenshot_b64" not in data
+    path = data.get("screenshot_path")
+    assert path
+    from pathlib import Path
+
+    assert Path(path).exists()
+    assert Path(path).read_bytes().startswith(b"\x89PNG")
+
+
 def test_context_combines_memory_state_and_knowledge(client, monkeypatch):
     monkeypatch.setattr(
         "ai.context_builder.build_reply_context",
@@ -207,12 +265,14 @@ def test_send_forwards_to_manual_send_with_policy(client, monkeypatch):
             "contact": "张三",
             "request_id": "req-1",
             "reason": "测试",
+            "hwnd": 12345,
         },
     ).json()
     assert data["ok"] is True
     assert calls["text"] == "在"
     assert calls["enforce_policy"] is True
     assert calls["request_id"] == "req-1"
+    assert calls["hwnd"] == 12345
 
 
 def test_send_maps_manual_send_error(client, monkeypatch):

@@ -53,16 +53,20 @@ claude mcp list
 
 ```text
 1. lc_start_session(stop_auto_reply=true)   领取租约；默认先停自动回复
-2. lc_scan_unread()                          has_unread?
-3. lc_open_next_unread()                     打开下一个未读
-4. lc_read_current_chat()                    联系人 + 消息
+2. lc_scan_unread(hwnd?)                    has_unread?
+3. lc_open_next_unread(hwnd?)               打开下一个未读，返回 hwnd
+4. lc_read_current_chat(hwnd=...)           联系人 + 消息
 5. lc_build_context(contact)                 记忆/状态/节奏/知识库
 6. 客户端生成回复（用 mentor_skill prompt 或 lc_get_mentor_skill）
 7. lc_review_reply(reply, contact)           passed=false 就改写
-8. lc_send_reply(reply, contact, request_id) 真实发送
+8. lc_send_reply(..., hwnd=...)              真实发送
 9. lc_disengage()                            回到第 2 步
 10. lc_end_session()
 ```
+
+**把 `hwnd` 一路传下去**：`open-next` 返回的 `hwnd` 用于后续 `read-current` 和 `send`。多窗口下有多个 `Chrome_WidgetWin_1`，不要依赖全局 active window 猜测。
+
+截图默认写到 `%TEMP%\linyuanclaw_chat.png` 并返回 `screenshot_path`；需要内联 base64 时显式传 `screenshot_mode="base64"`。
 
 租约默认 120 秒；长流程每 30–60 秒调用 `lc_heartbeat_session`。租约过期后所有 `/api/ext/*` 返回 409。
 
@@ -75,13 +79,13 @@ claude mcp list
 | `lc_status` | 运行状态 + 外部租约 |
 | `lc_windows` / `lc_switch_window` | 列出/切换聊天窗口 |
 | `lc_start_session` / `lc_heartbeat_session` / `lc_end_session` | 编排租约 |
-| `lc_scan_unread` | 扫描未读角标 |
-| `lc_open_next_unread` | 打开下一个未读 |
-| `lc_read_current_chat` | 识别当前会话 |
+| `lc_scan_unread` | 扫描未读角标（可传 hwnd） |
+| `lc_open_next_unread` | 打开下一个未读，返回 hwnd |
+| `lc_read_current_chat` | 识别当前会话；`include_screenshot=true` 返回 `screenshot_path` |
 | `lc_build_context` | 记忆 + 状态 + 节奏 + 知识库 |
 | `lc_get_mentor_skill` | 军师提示词全文 |
 | `lc_review_reply` | 发送前评审 |
-| `lc_send_reply` | 真实发送（带护栏） |
+| `lc_send_reply` | 真实发送（带护栏；传 hwnd） |
 | `lc_disengage` | 网页平台脱钩 |
 | `lc_set_cooldown` | 会话冷却 |
 | `lc_memory_list` / `lc_memory_get` | 读记忆 |
@@ -140,7 +144,9 @@ MCP Prompt：`mentor_skill`。
 | `external_session_required` | 先调用 `lc_start_session` |
 | `external_session_expired` | 租约过期；重新 `lc_start_session`，长流程加 heartbeat |
 | `contact_mismatch` | 当前打开的会话不是目标联系人；先 `lc_read_current_chat` 确认，或 `force=true` + `reason` |
-| `open-next` 点击无效 / 识别到别的窗口 | 目标聊天窗口被终端等窗口遮挡；先把聊天窗口置前。Windows 可能阻止后台进程抢焦点 |
+| `contact_unverified` | 名称栏 OCR 为空；`read-current` 会记录 60 秒内的联系人，`send` 会回退。仍失败时用 `force=true` + `reason` |
+| `open-next` 点击被中断 | 后端需包含 `_allow_rpa_clicks` 修复（提交 47160d2 之后）；确认后端代码是最新的 |
+| `open-next` 点击无效 / 识别到别的窗口 | 目标聊天窗口被其他窗口遮挡；`read-current` 已优先 PrintWindow，仍建议把窗口置前 |
 | `window_disabled` | 该窗口停用了；启用窗口或 `force=true` |
 | `admin_required` | 危险路由需要 `LINYUANCLAW_MCP_ADMIN=1` + `lc_admin_api` |
 | `blacklist` / `banned_words` / `human_transfer` | 发送护栏拦截；换人/改文案/先处理转人工 |
@@ -150,17 +156,21 @@ MCP Prompt：`mentor_skill`。
 
 ```bash
 # 单测（不碰真实桌面）
-python/venv/Scripts/python.exe -m pytest tests/test_ext_routes.py tests/test_mcp_tools.py tests/test_mcp_backend.py -q
+python/venv/Scripts/python.exe -m pytest tests/test_ext_routes.py tests/test_mcp_tools.py tests/test_mcp_backend.py tests/test_manual_send.py -q
 
-# 全仓检查
+# stub 端到端（stub 后端 + 真 MCP 客户端）
+python/venv/Scripts/python.exe scripts/mcp_e2e_stub.py
+
+# 全仓检查（包含上面的 stub e2e 和 manifest 漂移检查）
 python scripts/check.py
 ```
 
-端到端验证（stub 后端 + 真 MCP 客户端）覆盖：`initialize → tools/list → prompts/get → session/start → scan → open → read → context → review → send → disengage → end`，以及 admin 开关、Key 脱敏、危险路由拦截。
+端到端验证覆盖：`initialize → tools/list → prompts/get → session/start → scan → open → read → context → review → send → disengage → end`，以及 admin 开关、Key 脱敏、危险路由拦截。
 
 ## 10. v1 限制
 
 - 只支持「处理下一个未读」，不支持按联系人名定位会话。
 - 不做后台常驻：Claude Code 不会因为服务端通知自动开一轮，需要用户或外部循环触发。
 - 自动回复的「回复概率 / 深夜 30% / 每小时上限」不适用于人工发送——那是防刷屏的自动策略，不是人工操作的权限。确定性的黑名单、违禁词、转人工、会话核对仍强制生效。
+- `read-current` 默认返回截图文件路径；需要内联 base64 时显式传 `screenshot_mode="base64"`。
 - 没有真实桌面时只能验证到 HTTP/MCP 层；真实打字发送需要目标聊天窗口和驱动。

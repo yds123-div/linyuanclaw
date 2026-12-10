@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -26,8 +26,9 @@ jobs:
       - name: Install check dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ruff pytest numpy opencv-python-headless pillow python-docx
+          pip install ruff pytest numpy opencv-python-headless pillow python-docx fastapi httpx uvicorn
           pip install interception-python==1.13.6 pywin32
+          pip install -r requirements-mcp.txt
 
       - name: Repo checks (ruff / compileall / pytest / frontend)
         run: python scripts/check.py

@@ -27,6 +27,7 @@ data/group_memory.json
 data/group_member_counts.json
 data/contact_identities.json
 data/contact_ids.json
+data/contact_states.json
 data/self_identity.json
 data/token_stats.json
 # 恋爱军师话题账本（运行时生成，含聊天片段，禁止入库）

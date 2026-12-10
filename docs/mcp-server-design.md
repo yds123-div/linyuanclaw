@@ -21,6 +21,15 @@ M0–M6 已实现：
 - 话术库（外部付费接口）v1 不注册工具，保留 `LINYUANCLAW_MCP_SCRIPT_LOOKUP` 开关位。
 - v1 只支持「处理下一个未读」；按联系人名定位会话留待后续。
 
+### 实机复盘补丁（2026-12-10）
+
+- **hwnd 贯穿**：`scan`/`open-next`/`read-current`/`send` 都接受并传递 hwnd，多窗口时不再依赖全局 active window。
+- **联系人回退**：`read-current` 记录 `last_read_contact`（60 秒窗口），`send` 在名称栏 OCR 为空且联系人匹配时回退。
+- **截图路径**：`read-current` 默认返回 `screenshot_path`（`%TEMP%\linyuanclaw_chat.png`），不再内联 base64；需要时显式 `screenshot_mode="base64"`。
+- **遮挡**：网页平台识别/截图优先 `prefer_background=True`（PrintWindow），窗口被终端遮挡也能读。
+- **窗口过滤**：`find_all_im_windows` 按平台标题核心过滤，Docker/其他 Chromium 窗口不再混入。
+- **护栏**：`scripts/check.py` 覆盖 `linyuanclaw_mcp`/`mcp_server.py`，增加 manifest `--check` 和 stub e2e；CI 安装 `fastapi/httpx/uvicorn/mcp`，并在所有分支运行。
+
 ---
 
 ## 1. 目标

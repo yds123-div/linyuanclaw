@@ -23,6 +23,7 @@ def register(mcp, backend: Backend) -> None:
         force: bool = False,
         reason: str = "",
         request_id: str = "",
+        hwnd: int = 0,
     ) -> str:
         return backend_call(
             backend,
@@ -35,6 +36,7 @@ def register(mcp, backend: Backend) -> None:
                 "force": bool(force),
                 "reason": reason,
                 "request_id": request_id,
+                "hwnd": int(hwnd),
             },
         )
 
